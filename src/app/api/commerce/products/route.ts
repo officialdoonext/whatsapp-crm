@@ -52,8 +52,8 @@ export async function GET(request: Request) {
         fallbackQuery = fallbackQuery.or(`name.ilike.%${search}%,retailer_id.ilike.%${search}%`);
       }
 
-      if (foodType && foodType !== 'all') {
-        fallbackQuery = fallbackQuery.eq('food_type', foodType);
+      if (typeFilter && typeFilter !== 'all') {
+        fallbackQuery = fallbackQuery.eq('food_type', typeFilter);
       }
 
       const { data: fbData, count: fbCount, error: fbErr } = await fallbackQuery;

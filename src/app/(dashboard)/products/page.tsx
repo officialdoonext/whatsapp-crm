@@ -1097,48 +1097,66 @@ export default function ProductsPage() {
                   />
                 </div>
 
-                {/* Food Type Selector */}
+                {/* Product Type Selector */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Food Type</label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-foreground">Product Type</label>
                     <button
                       type="button"
-                      onClick={() => setFoodType("veg")}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border p-2 text-xs font-semibold transition-all cursor-pointer ${
-                        foodType === "veg"
-                          ? "border-emerald-500 bg-emerald-500/10 text-emerald-600 shadow-xs"
-                          : "border-border bg-card text-muted-foreground hover:bg-muted"
-                      }`}
+                      onClick={() => setShowCustomType(!showCustomType)}
+                      className="text-[11px] text-primary hover:underline cursor-pointer"
                     >
-                      <span className="size-2 rounded-full bg-emerald-500" />
-                      Veg
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFoodType("non-veg")}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border p-2 text-xs font-semibold transition-all cursor-pointer ${
-                        foodType === "non-veg"
-                          ? "border-rose-500 bg-rose-500/10 text-rose-600 shadow-xs"
-                          : "border-border bg-card text-muted-foreground hover:bg-muted"
-                      }`}
-                    >
-                      <span className="size-2 rounded-full bg-rose-500" />
-                      Non-Veg
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFoodType("others")}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border p-2 text-xs font-semibold transition-all cursor-pointer ${
-                        foodType === "others"
-                          ? "border-primary bg-primary/10 text-primary shadow-xs"
-                          : "border-border bg-card text-muted-foreground hover:bg-muted"
-                      }`}
-                    >
-                      Others
+                      {showCustomType ? "Choose from list" : "+ Add custom type"}
                     </button>
                   </div>
+
+                  {showCustomType ? (
+                    <Input
+                      type="text"
+                      placeholder="e.g. Beverages, Apparel, Dessert..."
+                      value={customTypeInput}
+                      onChange={(e) => setCustomTypeInput(e.target.value)}
+                      className="text-xs"
+                      autoFocus
+                    />
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {(availableProductTypes.length > 0
+                        ? availableProductTypes
+                        : [
+                            { id: "veg", name: "Veg", account_id: "", is_active: true, created_at: "" },
+                            { id: "non-veg", name: "Non-Veg", account_id: "", is_active: true, created_at: "" },
+                            { id: "others", name: "Others", account_id: "", is_active: true, created_at: "" },
+                          ]
+                      ).map((pt) => {
+                        const isSelected = selectedProductType.toLowerCase() === pt.name.toLowerCase();
+                        return (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            onClick={() => setSelectedProductType(pt.name)}
+                            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                              isSelected
+                                ? pt.name.toLowerCase() === "veg"
+                                  ? "border-emerald-500 bg-emerald-500/10 text-emerald-600 shadow-xs"
+                                  : pt.name.toLowerCase() === "non-veg"
+                                  ? "border-rose-500 bg-rose-500/10 text-rose-600 shadow-xs"
+                                  : "border-primary bg-primary/10 text-primary shadow-xs"
+                                : "border-border bg-card text-muted-foreground hover:bg-muted"
+                            }`}
+                          >
+                            {pt.name.toLowerCase() === "veg" && (
+                              <span className="size-2 rounded-full bg-emerald-500" />
+                            )}
+                            {pt.name.toLowerCase() === "non-veg" && (
+                              <span className="size-2 rounded-full bg-rose-500" />
+                            )}
+                            {pt.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Pricing: List Price & Sale Price */}
@@ -1578,7 +1596,7 @@ export default function ProductsPage() {
       <BulkUploadModal
         open={isBulkOpen}
         onOpenChange={setIsBulkOpen}
-        onSuccess={() => fetchProducts(1, search, foodTypeFilter)}
+        onSuccess={() => fetchProducts(1, search, productTypeFilter)}
       />
     </div>
   );
