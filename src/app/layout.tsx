@@ -7,6 +7,8 @@ import "./globals.css";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { ThemedToaster } from "@/components/themed-toaster";
 import { PwaRegistrar } from "@/components/pwa/pwa-registrar";
+import { DevToolsBlocker } from "@/components/security/devtools-blocker";
+import { DEVTOOLS_BLOCKER_SCRIPT } from "@/lib/security/devtools-blocker";
 import {
   DEFAULT_MODE,
   DEFAULT_THEME,
@@ -105,6 +107,9 @@ export default async function RootLayout({
 }>) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const isBlockDevTools =
+    process.env.NEXT_PUBLIC_BLOCK_DEVTOOLS === "true" ||
+    process.env.NEXT_PUBLIC_DISABLE_DEVTOOLS === "true";
 
   return (
     <html
@@ -133,6 +138,13 @@ export default async function RootLayout({
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
         />
+        {isBlockDevTools && (
+          <Script
+            id="devtools-blocker-boot"
+            strategy="beforeInteractive"
+            dangerouslySetInnerHTML={{ __html: DEVTOOLS_BLOCKER_SCRIPT }}
+          />
+        )}
         <Script
           id="pwa-boot"
           strategy="beforeInteractive"
@@ -156,6 +168,7 @@ export default async function RootLayout({
       <body className="min-h-full bg-background text-foreground font-sans">
         <NextIntlClientProvider messages={messages} locale={locale}>
           <ThemeProvider>
+            <DevToolsBlocker />
             <PwaRegistrar />
             {children}
             <ThemedToaster />
