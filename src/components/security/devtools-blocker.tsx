@@ -8,8 +8,7 @@ import { useEffect, useState } from 'react';
  * When NEXT_PUBLIC_BLOCK_DEVTOOLS is set to 'true', this component enforces:
  * - Disabling of Context Menu (Right Click)
  * - Interception of F12, Ctrl+Shift+I/J/C/K/E/S/M, Ctrl+U, Ctrl+S
- * - Docked and detached DevTools detection
- * - Anti-debugger loop trap
+ * - Docked DevTools detection with safe thresholds
  * - Blocker full-screen modal
  */
 export function DevToolsBlocker() {
@@ -73,39 +72,17 @@ export function DevToolsBlocker() {
     window.addEventListener('contextmenu', handleContextMenu, true);
     window.addEventListener('keydown', handleKeyDown, true);
 
-    // 3. DevTools detection loop
+    // 3. DevTools detection loop with safe thresholds
     const checkInterval = setInterval(() => {
-      const threshold = 160;
-      const widthDiff = window.outerWidth - window.innerWidth > threshold;
-      const heightDiff = window.outerHeight - window.innerHeight > threshold;
+      const widthDiff = window.outerWidth - window.innerWidth > 300;
+      const heightDiff = window.outerHeight - window.innerHeight > 320;
 
       if (widthDiff || heightDiff) {
         setBlocked(true);
-        return;
+      } else {
+        setBlocked(false);
       }
-
-      const start = performance.now();
-      try {
-        (function () {}).constructor('debugger')();
-      } catch {
-        try {
-          debugger;
-        } catch {
-          // ignore
-        }
-      }
-      const end = performance.now();
-
-      if (end - start > 100) {
-        setBlocked(true);
-        // Trap the execution
-        try {
-          (function () {}).constructor('debugger')();
-        } catch {
-          // ignore
-        }
-      }
-    }, 500);
+    }, 1000);
 
     return () => {
       window.removeEventListener('contextmenu', handleContextMenu, true);
@@ -134,7 +111,7 @@ export function DevToolsBlocker() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-red-700 focus:outline-none"
+          className="rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-red-700 focus:outline-none cursor-pointer"
         >
           Reload Page
         </button>

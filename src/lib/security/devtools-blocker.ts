@@ -5,19 +5,15 @@
  * It guards against:
  * 1. Keyboard shortcuts (F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C, Ctrl+Shift+K, Ctrl+U, Ctrl+S, etc.)
  * 2. Right-click context menu (Inspect Element, View Source)
- * 3. Browser-menu-triggered DevTools via:
- *    - Continuous debugger trap loop (freezes DevTools if open)
- *    - Viewport dimension disparity checks (docked DevTools)
- *    - Timing latency checks on debugger execution
- *    - Object getter detection via console
- * 4. Console log output sniffing (wiping and freezing console methods)
+ * 3. Browser-menu-triggered DevTools via dimension disparity and console inspection checks
+ * 4. Console log output sniffing (silencing console methods without breaking React 19 hydration)
  */
 
 export const DEVTOOLS_BLOCKER_SCRIPT = `
 (function() {
   if (typeof window === 'undefined') return;
 
-  // 1. Wipe and neutralize all console logging methods
+  // 1. Safely neutralize console logging methods without freezing Object (which breaks React 19 hydration)
   var noop = function() {};
   var methods = [
     'log', 'debug', 'info', 'warn', 'error', 'table', 'trace',
@@ -30,9 +26,6 @@ export const DEVTOOLS_BLOCKER_SCRIPT = `
       window.console[methods[i]] = noop;
     } catch (_e) {}
   }
-  try {
-    Object.freeze(window.console);
-  } catch (_e) {}
 
   // 2. Prevent right-click / context menu across the entire document
   var preventContextMenu = function(e) {
@@ -45,7 +38,7 @@ export const DEVTOOLS_BLOCKER_SCRIPT = `
 
   // 3. Block keyboard shortcuts for DevTools and source inspection
   var blockKeyCombinations = function(e) {
-    // F12 or F7 or Shift+F12
+    // F12 or F7
     if (e.key === 'F12' || e.keyCode === 123 || e.key === 'F7' || e.keyCode === 118) {
       e.preventDefault();
       e.stopPropagation();
@@ -126,10 +119,10 @@ export const DEVTOOLS_BLOCKER_SCRIPT = `
 
     overlay.innerHTML = [
       '<div style="max-width: 480px; background: #0f172a; border: 1px solid #dc2626; border-radius: 12px; padding: 32px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">',
-      '  <div style="font-size: 40px; margin-bottom: 16px;">âš ï¸</div>',
+      '  <div style="font-size: 40px; margin-bottom: 16px;">⚠️</div>',
       '  <h2 style="font-size: 20px; font-weight: 700; color: #ef4444; margin: 0 0 12px 0;">Developer Tools Blocked</h2>',
       '  <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin: 0 0 20px 0;">',
-      '    Developer tools and source inspection are prohibited for security reasons. Please close developer tools and refresh the page to continue.',
+      '    Developer tools and source inspection are prohibited for security reasons. Please close developer tools to continue.',
       '  </p>',
       '  <button onclick="window.location.reload()" style="background: #2563eb; color: #fff; border: none; padding: 10px 20px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;">',
       '    Reload Application',
@@ -149,15 +142,15 @@ export const DEVTOOLS_BLOCKER_SCRIPT = `
     }
   };
 
-  // 5. Active DevTools Detection & Debugger Trap
+  // 5. Safe DevTools Detection (Safe threshold to prevent Windows OS scale false positives)
   var devtoolsOpen = false;
 
   var checkDevTools = function() {
-    var threshold = 160;
-    var widthDiff = window.outerWidth - window.innerWidth > threshold;
-    var heightDiff = window.outerHeight - window.innerHeight > threshold;
+    // Docked DevTools typically takes at least 250px on bottom/right
+    // A 300px threshold prevents Windows window titlebar + taskbar scaling false triggers
+    var widthDiff = window.outerWidth - window.innerWidth > 300;
+    var heightDiff = window.outerHeight - window.innerHeight > 320;
 
-    // A: Window dimension detection (docked tools)
     if (widthDiff || heightDiff) {
       if (!devtoolsOpen) {
         devtoolsOpen = true;
@@ -167,37 +160,14 @@ export const DEVTOOLS_BLOCKER_SCRIPT = `
       devtoolsOpen = false;
       hideOverlay();
     }
-
-    // B: Debugger timing detection (for undocked / separate window devtools)
-    var start = performance.now();
-    try {
-      (function() {}).constructor("debugger")();
-    } catch (_e) {
-      try {
-        debugger;
-      } catch (_e2) {}
-    }
-    var end = performance.now();
-
-    // If DevTools is open, hitting debugger takes significantly longer (> 100ms)
-    if (end - start > 100) {
-      devtoolsOpen = true;
-      showOverlay();
-
-      // Lock execution in an inescapable debugger trap loop
-      var lockTrap = function() {
-        try {
-          (function() {}).constructor("debugger")();
-        } catch (_e) {}
-      };
-      for (var j = 0; j < 5; j++) {
-        lockTrap();
-      }
-    }
   };
 
-  // Run the check continuously
-  setInterval(checkDevTools, 500);
-  window.addEventListener('resize', checkDevTools);
+  // Run the check after page loads so hydration is never blocked
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('load', function() {
+      setInterval(checkDevTools, 1000);
+      window.addEventListener('resize', checkDevTools);
+    });
+  }
 })();
 `;

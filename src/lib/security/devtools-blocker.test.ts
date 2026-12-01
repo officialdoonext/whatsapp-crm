@@ -14,13 +14,12 @@ describe('DevTools Blocker Script', () => {
     expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('83'); // 'S'
   });
 
-  it('contains console suppression and freeze', () => {
+  it('contains console suppression without freezing Object (React 19 safe)', () => {
     expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('window.console');
-    expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('Object.freeze(window.console)');
+    expect(DEVTOOLS_BLOCKER_SCRIPT).not.toContain('Object.freeze(window.console)');
   });
 
-  it('contains active debugger trap and dimension detection', () => {
-    expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('debugger');
+  it('contains safe dimension detection without freezing thread', () => {
     expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('outerWidth - window.innerWidth');
     expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('outerHeight - window.innerHeight');
     expect(DEVTOOLS_BLOCKER_SCRIPT).toContain('setInterval');
