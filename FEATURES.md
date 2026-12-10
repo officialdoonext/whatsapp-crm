@@ -31,7 +31,7 @@
 - **Styling & UI**: Tailwind CSS v4, Lucide Icons, Shadcn UI / Radix primitives, Sonner toasts.
 - **Database & Realtime**: [Supabase](https://supabase.com) (PostgreSQL 15+, Supabase SSR Auth, Realtime WebSockets, Supabase Storage, Row-Level Security on every table).
 - **Messaging Engine**: Official Meta WhatsApp Business Cloud API (Graph API v21.0+).
-- **Background Worker**: Standalone Node.js worker runner (`src/workers/index.ts`) bundled with esbuild for isolated execution in Docker, VPS, or PaaS (Railway, Hostinger).
+- **Serverless Runtime**: Next.js API routes & `after()` webhook execution on Vercel / Node.js with scheduled cron endpoints for delayed steps.
 - **Data Protection**: AES-256-GCM symmetric encryption for WhatsApp tokens, Meta App secrets, AI API keys, and payment credentials.
 
 ```
@@ -40,16 +40,14 @@
                           └───────────┬────────────┘
                                       │ Webhooks & Graph API
                                       ▼
-┌─────────────────┐       ┌────────────────────────┐       ┌─────────────────┐
-│ Next.js App     │ ◄───► │ Supabase (PostgreSQL)  │ ◄───► │ Worker Engine   │
-│ (Dashboard/API) │       │ Auth, DB, RLS, Storage │       │ (Queues/Jobs)   │
-└─────────────────┘       └────────────────────────┘       └─────────────────┘
-         ▲                                                          ▲
-         │                                                          │
-         └───────────── Firebase Cloud Messaging (FCM) ─────────────┘
-                                      │
-                                      ▼
-                         Native Mobile App (menext)
+┌─────────────────┐       ┌────────────────────────┐
+│ Next.js App     │ ◄───► │ Supabase (PostgreSQL)  │
+│ (Dashboard/API) │       │ Auth, DB, RLS, Storage │
+└────────┬────────┘       └────────────────────────┘
+         │
+         │ Firebase Cloud Messaging (FCM)
+         ▼
+   Native Mobile App (menext)
 ```
 
 ---
@@ -289,21 +287,9 @@ Integrate and automate `wacrm` from your existing software stack and AI workflow
 
 ---
 
-## 13. High-Concurrency Background Worker & Queue
+## 13. Serverless Webhook & Scheduled Cron Execution
 
-A resilient, scalable background task runner designed to handle heavy workloads independently of the Next.js web process.
-
-### Architecture & Capabilities
-- **Decoupled Architecture**: Bundled via esbuild (`dist/worker.mjs`) to run as a standalone process (`npm run worker`), in a dedicated Docker container, or on background platforms like Railway.
-- **Database-Backed Job Queues**:
-  - `outbound_message`: Reliable delivery of outgoing chat messages.
-  - `broadcast_recipient`: Mass template sending with rate limiting and retry backoff.
-  - `automation_trigger` & `delayed_automation_step`: Complex automation trees and delayed step executions.
-  - `webhook_event`: Asynchronous processing of incoming Meta webhooks to avoid timeout drops.
-  - `ai_auto_reply`: Background LLM generation and retrieval.
-  - `media_mirror`: Streaming inbound media downloads to Supabase storage.
-  - `inbound_push_notification`: FCM push delivery to mobile devices.
-- **Structured Telemetry & Monitoring**: In-memory ring buffer recording throughput, latency (p95), errors, and queue depth.
+All inbound webhooks, immediate automations, flows, AI auto-replies, and FCM push notifications execute directly inside the Next.js server / Vercel `after()` runtime, with scheduled cron endpoints (`/api/automations/cron`, `/api/flows/cron`) handling delayed wait steps and active flow timeouts.
 
 ---
 

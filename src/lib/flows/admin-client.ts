@@ -1,6 +1,6 @@
-import '@/workers/websocket-polyfill'
+import '@/lib/supabase/websocket-polyfill'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { StubWebSocket } from '@/workers/websocket-polyfill'
+import { StubWebSocket } from '@/lib/supabase/websocket-polyfill'
 
 // Lazy, shared service-role client for the Flows engine.
 let _adminClient: SupabaseClient | null = null

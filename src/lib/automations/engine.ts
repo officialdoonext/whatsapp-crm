@@ -491,7 +491,7 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
         })
         continue
       }
-      const { data: pendingInsert } = await db
+      await db
         .from('automation_pending_executions')
         .insert({
           automation_id: args.automation.id,
@@ -507,26 +507,6 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
           run_at: new Date(Date.now() + ms).toISOString(),
           status: 'pending',
         })
-        .select('id')
-        .maybeSingle()
-
-      if (pendingInsert?.id) {
-        try {
-          const { enqueueJob } = await import('@/lib/queue/client')
-          await enqueueJob({
-            accountId: args.automation.account_id,
-            queueName: 'automations',
-            jobType: 'delayed_automation_step',
-            priority: 2,
-            runAt: new Date(Date.now() + ms),
-            payload: {
-              pendingExecutionId: pendingInsert.id,
-            },
-          })
-        } catch (queueErr) {
-          console.warn('[automations] Failed to enqueue delayed step job:', queueErr)
-        }
-      }
 
       results.push({
         step_id: step.id,

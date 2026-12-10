@@ -4,7 +4,7 @@
 // In Node < 22 or serverless/container runtimes, SupabaseClient
 // eagerly instantiates RealtimeClient in its constructor, which
 // throws "Node.js 20 detected without native WebSocket support"
-// even when the worker only uses PostgreSQL REST/RPC operations.
+// even when server code only uses PostgreSQL REST/RPC operations.
 //
 // This MUST be imported before any @supabase/* module is loaded
 // so that globalThis.WebSocket is guaranteed to be defined before
@@ -37,4 +37,3 @@ export class StubWebSocket {
 if (typeof globalThis.WebSocket === 'undefined') {
   globalThis.WebSocket = StubWebSocket as unknown as typeof WebSocket;
 }
-

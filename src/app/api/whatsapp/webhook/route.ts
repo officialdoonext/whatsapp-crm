@@ -1,6 +1,6 @@
 import { NextResponse, after } from 'next/server'
-import '@/workers/websocket-polyfill'
-import { StubWebSocket } from '@/workers/websocket-polyfill'
+import '@/lib/supabase/websocket-polyfill'
+import { StubWebSocket } from '@/lib/supabase/websocket-polyfill'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
@@ -20,7 +20,6 @@ import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
-import { enqueueJob } from '@/lib/queue/client'
 import { dispatchInboundPushNotification } from '@/lib/notifications/push-service'
 import {
   handleTemplateWebhookChange,
@@ -1064,44 +1063,23 @@ async function processMessage(
     text: contentText,
   })
 
-  // Automatic push notification dispatch to mobile devices via Railway worker
+  // Automatic push notification dispatch to mobile devices
   const notifSenderName =
     contactRecord.name || contactRecord.wa_username || contactRecord.phone || 'Customer'
   const notifPreviewText =
     contentText || (contentType !== 'text' ? `Sent a ${contentType}` : 'Sent a message')
 
   try {
-    const queueRes = await enqueueJob({
+    await dispatchInboundPushNotification(supabaseAdmin(), {
       accountId,
-      queueName: 'messages',
-      jobType: 'inbound_push_notification',
-      priority: 1, // Instant delivery priority
-      idempotencyKey: `push:${conversation.id}:${message.id}`,
-      payload: {
-        accountId,
-        conversationId: conversation.id,
-        contactId: contactRecord.id,
-        contactName: notifSenderName,
-        messageText: notifPreviewText,
-        contentType,
-        messageId: message.id,
-        assignedUserId: conversation.assigned_to || null,
-      },
+      conversationId: conversation.id,
+      contactId: contactRecord.id,
+      contactName: notifSenderName,
+      messageText: notifPreviewText,
+      contentType,
+      messageId: message.id,
+      assignedUserId: conversation.assigned_to || null,
     })
-
-    // If enqueueing was not successful, execute direct fallback immediately
-    if (!queueRes || queueRes.error) {
-      await dispatchInboundPushNotification(supabaseAdmin(), {
-        accountId,
-        conversationId: conversation.id,
-        contactId: contactRecord.id,
-        contactName: notifSenderName,
-        messageText: notifPreviewText,
-        contentType,
-        messageId: message.id,
-        assignedUserId: conversation.assigned_to || null,
-      })
-    }
   } catch (pushErr) {
     console.error('[webhook] Inbound push notification error:', pushErr)
   }

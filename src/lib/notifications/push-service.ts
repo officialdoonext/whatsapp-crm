@@ -4,7 +4,7 @@
 // Sends push notifications to mobile devices (menext app) via
 // Firebase Cloud Messaging HTTP v1 API.
 //
-// Works in both Next.js server runtime and standalone Railway worker.
+// Runs directly inside Next.js server runtime / Vercel serverless functions.
 // ============================================================
 
 import crypto from 'crypto';
@@ -260,7 +260,7 @@ export async function dispatchInboundPushNotification(
 
   try {
     // Query recipient profiles in this account with active status and an FCM token
-    let query = db
+    const query = db
       .from('profiles')
       .select('id, user_id, fcm_token, full_name, email, account_role, status')
       .eq('account_id', accountId)
