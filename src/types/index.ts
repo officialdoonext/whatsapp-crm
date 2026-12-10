@@ -305,6 +305,7 @@ export interface WhatsAppConfig {
   waba_id?: string;
   access_token: string;
   verify_token?: string;
+  app_secret?: string | null;
   status: 'connected' | 'disconnected';
   connected_at?: string;
   /**

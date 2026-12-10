@@ -81,6 +81,7 @@ export function WhatsAppConfig() {
   const [testing, setTesting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [showToken, setShowToken] = useState(false);
+  const [showAppSecret, setShowAppSecret] = useState(false);
   const [config, setConfig] = useState<WhatsAppConfigType | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('unknown');
   const [resetReason, setResetReason] = useState<ResetReason>(null);
@@ -102,9 +103,11 @@ export function WhatsAppConfig() {
   const [wabaId, setWabaId] = useState('');
   const [accessToken, setAccessToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
+  const [appSecret, setAppSecret] = useState('');
   const [pin, setPin] = useState('');
   const [tokenEdited, setTokenEdited] = useState(false);
   const [verifyEdited, setVerifyEdited] = useState(false);
+  const [appSecretEdited, setAppSecretEdited] = useState(false);
 
   // Inbound-media mirror (issue #466). Unlike everything else on this
   // page it is NOT part of handleSave: that path insists on re-entering
@@ -169,6 +172,8 @@ export function WhatsAppConfig() {
         // an empty box so nobody concludes the token was never saved.
         setVerifyToken(data.verify_token ? MASKED_TOKEN : '');
         setVerifyEdited(false);
+        setAppSecret(data.app_secret ? MASKED_TOKEN : '');
+        setAppSecretEdited(false);
         setPin('');
         setTokenEdited(false);
         // Undefined on a row read before migration 039 — treat that as
@@ -180,9 +185,11 @@ export function WhatsAppConfig() {
         setWabaId('');
         setAccessToken('');
         setVerifyToken('');
+        setAppSecret('');
         setPin('');
         setTokenEdited(false);
         setVerifyEdited(false);
+        setAppSecretEdited(false);
         setMirrorMedia(true);
       }
       // Clear any stale probe result when reloading the row.
@@ -302,20 +309,28 @@ export function WhatsAppConfig() {
         verifyToken.trim() !== MASKED_TOKEN
           ? { verify_token: verifyToken.trim() }
           : {}),
+        // Per-tenant Meta App Secret (optional). Sent only when typed so the
+        // server preserves the encrypted secret on unrelated saves.
+        ...(appSecretEdited &&
+        appSecret.trim() &&
+        appSecret.trim() !== MASKED_TOKEN
+          ? { app_secret: appSecret.trim() }
+          : {}),
         // Optional — only sent when the user filled it in. The server
         // requires it on first save or when changing numbers; for a
         // simple token rotation, leaving it blank skips re-register.
         pin: pin.trim() || null,
       };
 
-      if (tokenEdited && accessToken !== MASKED_TOKEN && accessToken.trim()) {
+      if (tokenEdited) {
+        if (accessToken === MASKED_TOKEN || !accessToken.trim()) {
+          toast.error(t('reenterAccessToken'));
+          setSaving(false);
+          return;
+        }
         payload.access_token = accessToken.trim();
-      } else if (config) {
-        // Existing config — reuse stored encrypted token by decrypting on the
-        // server. But our POST handler requires an access_token to verify
-        // with Meta. If the user didn't change the token, we need to signal
-        // that. Simplest: require token re-entry if they're updating.
-        toast.error(t('reenterAccessToken'));
+      } else if (!config) {
+        toast.error(t('accessTokenRequired'));
         setSaving(false);
         return;
       }
@@ -469,8 +484,10 @@ export function WhatsAppConfig() {
       setWabaId('');
       setAccessToken('');
       setVerifyToken('');
+      setAppSecret('');
       setTokenEdited(false);
       setVerifyEdited(false);
+      setAppSecretEdited(false);
       setConnectionStatus('disconnected');
       setResetReason(null);
       setStatusMessage('');
@@ -823,6 +840,43 @@ export function WhatsAppConfig() {
                 {config?.verify_token && !verifyEdited
                   ? t('webhookVerifyTokenSaved')
                   : t('webhookVerifyTokenHint')}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-muted-foreground">
+                {t('appSecret')}
+                <span className="ml-1 text-muted-foreground">{t('optional')}</span>
+              </Label>
+              <div className="relative">
+                <Input
+                  type={showAppSecret ? 'text' : 'password'}
+                  placeholder={t('appSecretPlaceholder')}
+                  value={appSecret}
+                  onChange={(e) => {
+                    setAppSecret(e.target.value);
+                    setAppSecretEdited(true);
+                  }}
+                  onFocus={() => {
+                    if (appSecret === MASKED_TOKEN) {
+                      setAppSecret('');
+                      setAppSecretEdited(true);
+                    }
+                  }}
+                  className="bg-muted border-border text-foreground placeholder:text-muted-foreground pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAppSecret(!showAppSecret)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  {showAppSecret ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {config?.app_secret && !appSecretEdited
+                  ? t('appSecretSaved')
+                  : t('appSecretHint')}
               </p>
             </div>
 

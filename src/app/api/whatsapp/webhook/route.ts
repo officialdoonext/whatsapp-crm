@@ -240,6 +240,78 @@ export async function GET(request: Request) {
   }
 }
 
+// In-memory cache of decrypted per-tenant `whatsapp_config.app_secret`
+// values so valid deliveries avoid a DB round-trip, while refreshing on
+// miss (throttled to at most once every 2s) picks up newly saved secrets
+// immediately without redeploying or changing META_APP_SECRET.
+const TENANT_SECRET_REFRESH_MIN_MS = 2_000
+let cachedTenantAppSecrets: { secrets: string[]; fetchedAt: number } | null = null
+
+async function loadTenantAppSecrets(): Promise<string[]> {
+  try {
+    const { data: rows, error } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .select('app_secret')
+      .not('app_secret', 'is', null)
+
+    if (error || !rows) {
+      if (error) {
+        console.warn(
+          '[webhook] failed to load per-tenant app_secret rows:',
+          error.message ?? error,
+        )
+      }
+      return cachedTenantAppSecrets?.secrets ?? []
+    }
+
+    const secrets: string[] = []
+    for (const row of rows as Array<{ app_secret?: string | null }>) {
+      if (!row?.app_secret) continue
+      try {
+        const decrypted = decrypt(row.app_secret).trim()
+        if (decrypted) secrets.push(decrypted)
+      } catch {
+        // Malformed / wrong-key row — skip and keep checking others.
+      }
+    }
+
+    const unique = Array.from(new Set(secrets))
+    cachedTenantAppSecrets = { secrets: unique, fetchedAt: Date.now() }
+    return unique
+  } catch (err) {
+    console.warn(
+      '[webhook] error reading per-tenant app_secret rows:',
+      err instanceof Error ? err.message : err,
+    )
+    return cachedTenantAppSecrets?.secrets ?? []
+  }
+}
+
+async function verifyRequestSignature(
+  rawBody: string,
+  signature: string | null,
+): Promise<boolean> {
+  const cached = cachedTenantAppSecrets?.secrets ?? []
+  if (
+    verifyMetaWebhookSignature(rawBody, signature, cached, {
+      quietIfEmpty: true,
+    })
+  ) {
+    return true
+  }
+
+  if (!signature || !signature.startsWith('sha256=')) {
+    return verifyMetaWebhookSignature(rawBody, signature, cached)
+  }
+
+  const recentlyFetched =
+    cachedTenantAppSecrets !== null &&
+    Date.now() - cachedTenantAppSecrets.fetchedAt < TENANT_SECRET_REFRESH_MIN_MS
+
+  const tenantSecrets = recentlyFetched ? cached : await loadTenantAppSecrets()
+  return verifyMetaWebhookSignature(rawBody, signature, tenantSecrets)
+}
+
 // POST - Receive messages
 export async function POST(request: Request) {
   // Read raw body first so we can HMAC-verify the exact bytes Meta
@@ -247,7 +319,7 @@ export async function POST(request: Request) {
   const rawBody = await request.text()
   const signature = request.headers.get('x-hub-signature-256')
 
-  if (!verifyMetaWebhookSignature(rawBody, signature)) {
+  if (!(await verifyRequestSignature(rawBody, signature))) {
     // 401 (not 200) — we want Meta's delivery dashboard to show failures
     // loudly if a misconfiguration causes signatures to stop matching,
     // rather than silently eating events.

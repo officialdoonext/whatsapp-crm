@@ -130,4 +130,43 @@ describe("verifyMetaWebhookSignature", () => {
       expect(verifyMetaWebhookSignature(body, signedHeader(body, ""))).toBe(false);
     });
   });
+
+  describe("per-tenant extraSecrets (Settings UI App Secret)", () => {
+    const originalSecret = process.env.META_APP_SECRET;
+    beforeEach(() => {
+      delete process.env.META_APP_SECRET;
+    });
+    afterEach(() => {
+      process.env.META_APP_SECRET = originalSecret;
+    });
+
+    it("accepts a signature matching a per-tenant secret even when env var is unset", () => {
+      const body = '{"entry":[{"id":"waba-tenant-1"}]}';
+      const tenantSecret = "tenant-app-secret-123";
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, tenantSecret), [tenantSecret]),
+      ).toBe(true);
+    });
+
+    it("rejects empty/whitespace per-tenant secrets", () => {
+      const body = "{}";
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, ""), [" ", ""]),
+      ).toBe(false);
+    });
+
+    it("combines env var secrets and per-tenant secrets", () => {
+      process.env.META_APP_SECRET = "env-secret";
+      const body = '{"entry":[{"id":"waba-combo"}]}';
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, "env-secret"), ["tenant-secret"]),
+      ).toBe(true);
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, "tenant-secret"), ["tenant-secret"]),
+      ).toBe(true);
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, "unknown"), ["tenant-secret"]),
+      ).toBe(false);
+    });
+  });
 });

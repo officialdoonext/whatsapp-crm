@@ -12,19 +12,23 @@ import crypto from 'node:crypto'
  *   https://developers.facebook.com/docs/graph-api/webhooks/getting-started#verify-payloads
  *
  * Contract:
- *   `META_APP_SECRET` is **required**. If it's missing we fail closed —
- *   every request is rejected until the operator configures the
- *   secret. A previous version fell open with a warning log, which is
- *   unsafe for a public template: anyone who forgets the env var would
- *   be running a fully spoofable webhook.
+ *   At least one App Secret must be configured — either in
+ *   `META_APP_SECRET` (env var, optionally comma-separated) or saved per
+ *   tenant in `whatsapp_config.app_secret` via Settings → WhatsApp. If
+ *   none are configured we fail closed: every request is rejected until
+ *   the operator or tenant configures a secret.
  *
- *   It may hold **several** secrets separated by commas (issue #500).
- *   Each Meta App signs with its own secret, so one deployment that
- *   receives webhooks from WABAs living under different Meta Apps needs
- *   to accept any of them. A request is valid when its signature
- *   matches ANY configured secret; each candidate is compared in
- *   constant time. See docs/multi-waba.md.
+ *   Multiple secrets may be active at once (issue #500 + per-tenant
+ *   UI secrets). Each Meta App signs with its own secret, so one
+ *   deployment serving WABAs under different Meta Apps accepts a request
+ *   when its signature matches ANY configured secret; each candidate is
+ *   compared in constant time. See docs/multi-waba.md.
  */
+
+export interface VerifyMetaSignatureOptions {
+  /** Suppress the "no secret configured" error log (used before DB fallback). */
+  quietIfEmpty?: boolean
+}
 
 /**
  * Split `META_APP_SECRET` into its candidate secrets: comma-separated,
@@ -54,14 +58,23 @@ function signatureMatches(rawBody: string, signatureHeader: string, secret: stri
 export function verifyMetaWebhookSignature(
   rawBody: string,
   signatureHeader: string | null,
+  extraSecrets: readonly string[] = [],
+  options: VerifyMetaSignatureOptions = {},
 ): boolean {
-  const secrets = parseAppSecrets(process.env.META_APP_SECRET)
+  const envSecrets = parseAppSecrets(process.env.META_APP_SECRET)
+  const tenantSecrets = extraSecrets
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+  const secrets = Array.from(new Set([...envSecrets, ...tenantSecrets]))
+
   if (secrets.length === 0) {
-    console.error(
-      '[webhook] META_APP_SECRET is not set — rejecting request. ' +
-        'Configure the env var (Meta → App Settings → Basic → App Secret) ' +
-        'to enable signature verification.',
-    )
+    if (!options.quietIfEmpty) {
+      console.error(
+        '[webhook] No Meta App Secret configured — rejecting request. ' +
+          'Set META_APP_SECRET or save an App Secret in Settings → WhatsApp ' +
+          '(Meta → App Settings → Basic → App Secret) to enable signature verification.',
+      )
+    }
     return false
   }
 
