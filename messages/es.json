@@ -298,6 +298,10 @@
       "downloadFailed": "No se pudo descargar el adjunto",
       "viewImage": "Ver imagen",
       "expandVideo": "Ampliar video",
+      "openAudio": "Abrir reproductor de audio",
+      "openDocument": "Vista previa del documento",
+      "open": "Abrir",
+      "saveAs": "Guardar como...",
       "imageAlt": "Imagen compartida"
     },
     "mediaViewer": {
@@ -307,9 +311,17 @@
       "zoomIn": "Ampliar a tamaño completo",
       "zoomOut": "Ajustar a la pantalla",
       "openOriginal": "Abrir original",
+      "openInNewTab": "Abrir en una nueva pestaña",
       "download": "Descargar",
+      "saveAs": "Guardar como...",
       "downloadFailed": "No se pudo descargar el adjunto",
       "failed": "Este adjunto ya no está disponible",
+      "loadingPreview": "Cargando vista previa...",
+      "previewUnavailable": "La vista previa no está disponible para este tipo de archivo. Descárgalo para abrirlo en tu dispositivo.",
+      "kindImage": "Imagen",
+      "kindVideo": "Video",
+      "kindAudio": "Audio",
+      "kindDocument": "Documento",
       "imageAlt": "Imagen compartida",
       "you": "Tú"
     },

@@ -300,6 +300,10 @@
       "downloadFailed": "Couldn't download the attachment",
       "viewImage": "View image",
       "expandVideo": "Expand video",
+      "openAudio": "Open audio player",
+      "openDocument": "Preview document",
+      "open": "Open",
+      "saveAs": "Save as...",
       "imageAlt": "Shared image"
     },
     "mediaViewer": {
@@ -309,9 +313,17 @@
       "zoomIn": "Zoom to full size",
       "zoomOut": "Fit to screen",
       "openOriginal": "Open original",
+      "openInNewTab": "Open in new tab",
       "download": "Download",
+      "saveAs": "Save as...",
       "downloadFailed": "Couldn't download the attachment",
       "failed": "This attachment is no longer available",
+      "loadingPreview": "Loading preview...",
+      "previewUnavailable": "Preview is not available for this file type. Download it to view on your device.",
+      "kindImage": "Image",
+      "kindVideo": "Video",
+      "kindAudio": "Audio",
+      "kindDocument": "Document",
       "imageAlt": "Shared image",
       "you": "You"
     },

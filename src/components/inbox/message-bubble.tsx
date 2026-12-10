@@ -160,7 +160,7 @@ function MessageContent({
       return (
         <div>
           {message.media_url ? (
-            <MediaAudioBubble message={message} t={t} />
+            <MediaAudioBubble message={message} onOpen={openMedia} t={t} />
           ) : (
             <MediaUnavailable label={t("audio")} t={t} />
           )}
@@ -171,7 +171,7 @@ function MessageContent({
       if (!message.media_url) {
         return <MediaUnavailable label={message.content_text || t("document")} t={t} />;
       }
-      return <MediaDocumentBubble message={message} t={t} />;
+      return <MediaDocumentBubble message={message} onOpen={openMedia} t={t} />;
 
     case "template":
       // Templates are almost always outbound, where the bubble fill IS

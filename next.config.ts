@@ -55,6 +55,9 @@ const SECURITY_HEADERS = [
       // and outbound API endpoints.
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https: ws: wss: data: blob:",
       "worker-src 'self' blob:",
+      // Allow PDF and document previews inside the inbox media modal (blob:
+      // object URLs from our auth proxy and Supabase chat-media buckets).
+      "frame-src 'self' blob: https://*.supabase.co",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

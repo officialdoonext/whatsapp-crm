@@ -3,34 +3,36 @@
 import { useCallback, useState } from "react";
 import {
   Download,
+  ExternalLink,
   FileText,
+  FolderDown,
   ImageOff,
   Loader2,
   Maximize2,
+  Play,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { Message } from "@/types";
-import { downloadMediaMessage } from "@/lib/media/download";
+import {
+  downloadMediaMessage,
+  saveMediaMessageAs,
+} from "@/lib/media/download";
+import { mediaFilename } from "@/lib/media/filename";
 import { useMediaBlobUrl } from "@/hooks/use-media-blob-url";
 
 /**
  * The media renderers behind `<MessageBubble>`'s image / video / audio /
- * document cases. Split out of message-bubble.tsx so that file stays a
- * thin content switch — everything here is about the two affordances
- * issue #373 asked for: open it full-size, and save it.
- *
- * Both are less trivial than they look, because the two flavours of
- * `media_url` behave differently in the browser. See
- * `@/lib/media/blob-cache` for the proxy-vs-bucket split and
- * `@/lib/media/download` for why `<a download>` alone isn't enough.
+ * document cases. Every attachment supports clicking to open in the
+ * modal viewer (`MediaLightbox`) as well as one-click downloading.
  */
 
 type Translator = ReturnType<typeof useTranslations>;
 
-/** Inline media size cap, shared so the four bubbles can't drift apart. */
+/** Inline media size cap, shared so image and video bubbles align cleanly. */
 const MEDIA_BOX = "max-h-64 max-w-60";
 
 export function MediaUnavailable({
@@ -48,13 +50,9 @@ export function MediaUnavailable({
   );
 }
 
-/**
- * Kicks off a download and reports failure as a toast. Kept as a hook so
- * each bubble owns its own in-flight state — a slow 16 MB video shouldn't
- * put a spinner on every other attachment in the thread.
- */
 function useMediaDownload(message: Message, t: Translator) {
   const [downloading, setDownloading] = useState(false);
+  const [savingAs, setSavingAs] = useState(false);
 
   const download = useCallback(async () => {
     if (downloading) return;
@@ -68,7 +66,19 @@ function useMediaDownload(message: Message, t: Translator) {
     }
   }, [downloading, message, t]);
 
-  return { downloading, download };
+  const saveAs = useCallback(async () => {
+    if (savingAs) return;
+    setSavingAs(true);
+    try {
+      await saveMediaMessageAs(message);
+    } catch {
+      toast.error(t("downloadFailed"));
+    } finally {
+      setSavingAs(false);
+    }
+  }, [savingAs, message, t]);
+
+  return { downloading, download, savingAs, saveAs };
 }
 
 function MediaActionButton({
@@ -85,14 +95,14 @@ function MediaActionButton({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
       disabled={busy}
       aria-label={label}
       title={label}
-      // Own surface rather than inheriting the bubble's, so the same button
-      // reads on the muted inbound fill, the primary outbound fill, and on
-      // top of an arbitrary photo.
-      className="flex h-7 w-7 items-center justify-center rounded-full border border-border/60 bg-background/85 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background disabled:opacity-60"
+      className="flex h-7 w-7 items-center justify-center rounded-full border border-border/70 bg-card/90 text-foreground shadow-sm transition-colors hover:bg-card disabled:opacity-60"
     >
       {busy ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -117,12 +127,10 @@ export function MediaImageBubble({
   t,
 }: {
   message: Message;
-  /** Opens the thread's lightbox on this message. Omitted ⇒ not clickable. */
   onOpen?: () => void;
   t: Translator;
 }) {
   const { src, status } = useMediaBlobUrl(message.media_url);
-  // The fetch can succeed and the bytes still not be a decodable image.
   const [broken, setBroken] = useState(false);
   const { downloading, download } = useMediaDownload(message, t);
 
@@ -156,18 +164,17 @@ export function MediaImageBubble({
     <div className="group/media relative w-fit">
       {onOpen ? (
         <button
+          data-allow-tall="true"
           type="button"
           onClick={onOpen}
           aria-label={t("viewImage")}
-          className="block cursor-zoom-in rounded-lg outline-none ring-offset-2 ring-offset-transparent focus-visible:ring-2 focus-visible:ring-ring"
+          className="block h-auto cursor-zoom-in rounded-lg outline-none ring-offset-2 ring-offset-transparent focus-visible:ring-2 focus-visible:ring-ring"
         >
           {image}
         </button>
       ) : (
         image
       )}
-      {/* Hover-only: on touch there is no hover, but tapping the image opens
-          the viewer, which carries a full-size Download button. */}
       <div className="absolute bottom-2 right-2 opacity-0 transition-opacity group-hover/media:opacity-100 group-focus-within/media:opacity-100">
         <MediaActionButton
           icon={Download}
@@ -192,18 +199,39 @@ export function MediaVideoBubble({
   const { downloading, download } = useMediaDownload(message, t);
 
   return (
-    <div className="relative w-fit">
-      {/* Plain URL, not a blob: the element should stream rather than wait
-          for up to 16 MB to land. */}
-      <video
-        src={message.media_url}
-        controls
-        preload="metadata"
-        className={cn(MEDIA_BOX, "rounded-lg")}
-      />
-      {/* Top-right, clear of the native controls — and always visible, since
-          expanding is the only way to watch a clip capped at 15rem wide and
-          a touch device gets no hover. */}
+    <div className="group/media relative w-fit overflow-hidden rounded-lg bg-black/85">
+      {onOpen ? (
+        <button
+          data-allow-tall="true"
+          type="button"
+          onClick={onOpen}
+          aria-label={t("expandVideo")}
+          className="relative block h-auto cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <video
+            src={message.media_url}
+            preload="metadata"
+            muted
+            playsInline
+            className={cn(MEDIA_BOX, "block rounded-lg object-cover opacity-90 transition-opacity group-hover/media:opacity-100")}
+          />
+          <span
+            aria-hidden
+            className="absolute inset-0 flex items-center justify-center"
+          >
+            <span className="flex size-11 items-center justify-center rounded-full border border-white/25 bg-black/65 text-white shadow-md transition-transform group-hover/media:scale-105">
+              <Play className="ml-0.5 size-5 fill-current" />
+            </span>
+          </span>
+        </button>
+      ) : (
+        <video
+          src={message.media_url}
+          controls
+          preload="metadata"
+          className={cn(MEDIA_BOX, "rounded-lg")}
+        />
+      )}
       <div className="absolute right-2 top-2 flex gap-1">
         {onOpen && (
           <MediaActionButton
@@ -225,52 +253,135 @@ export function MediaVideoBubble({
 
 export function MediaAudioBubble({
   message,
+  onOpen,
   t,
 }: {
   message: Message;
+  onOpen?: () => void;
   t: Translator;
 }) {
   const { downloading, download } = useMediaDownload(message, t);
+  const label = mediaFilename(message, message.media_type);
 
   return (
-    <div className="flex items-center gap-2">
-      <audio src={message.media_url} controls className="max-w-60" />
-      <MediaActionButton
-        icon={Download}
-        label={t("download")}
-        onClick={download}
-        busy={downloading}
-      />
+    <div className="space-y-1.5">
+      {onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex w-full items-center justify-between gap-2 rounded-md bg-black/5 dark:bg-white/5 px-2.5 py-1.5 text-left text-xs font-medium transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+          title={t("openAudio")}
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Volume2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </span>
+          <Maximize2 className="h-3 w-3 shrink-0 opacity-75" />
+        </button>
+      )}
+      <div className="flex items-center gap-2">
+        <audio src={message.media_url} controls className="max-w-56 sm:max-w-60" />
+        <MediaActionButton
+          icon={Download}
+          label={t("download")}
+          onClick={download}
+          busy={downloading}
+        />
+      </div>
     </div>
   );
 }
 
 export function MediaDocumentBubble({
   message,
+  onOpen,
   t,
 }: {
   message: Message;
+  onOpen?: () => void;
   t: Translator;
 }) {
-  const { downloading, download } = useMediaDownload(message, t);
+  const { savingAs, saveAs } = useMediaDownload(message, t);
+  const resolvedName =
+    message.content_text ||
+    mediaFilename(message, message.media_type) ||
+    t("document");
+  const ext = resolvedName.includes(".")
+    ? resolvedName.split(".").pop()?.slice(0, 6).toUpperCase()
+    : null;
+  const subLabel = ext ? `${ext} · ${t("document")}` : t("document");
 
   return (
-    <div className="flex items-center gap-2">
-      <a
-        href={message.media_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm hover:bg-muted"
-      >
-        <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
-        <span className="truncate">{message.content_text || t("document")}</span>
-      </a>
-      <MediaActionButton
-        icon={Download}
-        label={t("download")}
-        onClick={download}
-        busy={downloading}
-      />
+    <div className="w-60 sm:w-68 overflow-hidden rounded-lg border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/5">
+      {/* Top document info area — clicking opens in modal */}
+      {onOpen ? (
+        <button
+          data-allow-tall="true"
+          type="button"
+          onClick={onOpen}
+          title={t("openDocument")}
+          className="flex h-auto w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+        >
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-black/10 dark:border-white/15 bg-card text-primary">
+            <FileText className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs sm:text-sm font-medium">
+              {resolvedName}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] opacity-70">{subLabel}</p>
+          </div>
+        </button>
+      ) : (
+        <div className="flex items-center gap-3 px-3 py-2.5">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-black/10 dark:border-white/15 bg-card text-primary">
+            <FileText className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs sm:text-sm font-medium">
+              {resolvedName}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] opacity-70">{subLabel}</p>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp-style bottom action bar: Open | Save as... */}
+      <div className="grid grid-cols-2 divide-x divide-black/10 dark:divide-white/15 border-t border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-white/[0.03]">
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="flex h-8 items-center justify-center gap-1.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>{t("open")}</span>
+          </button>
+        ) : (
+          <a
+            href={message.media_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-8 items-center justify-center gap-1.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>{t("open")}</span>
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={saveAs}
+          disabled={savingAs}
+          className="flex h-8 items-center justify-center gap-1.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-60"
+        >
+          {savingAs ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <FolderDown className="h-3.5 w-3.5" />
+          )}
+          <span>{t("saveAs")}</span>
+        </button>
+      </div>
     </div>
   );
 }

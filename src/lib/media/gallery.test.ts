@@ -19,18 +19,19 @@ function msg(
 }
 
 describe("collectMediaGallery", () => {
-  it("keeps images and videos in thread order and nothing else", () => {
+  it("keeps images, videos, audio, and documents in thread order", () => {
     const items = collectMediaGallery([
       msg("t1", "text", { content_text: "hi" }),
       msg("i1", "image", { media_url: "/api/whatsapp/media/1" }),
       msg("a1", "audio", { media_url: "/api/whatsapp/media/2" }),
       msg("v1", "video", { media_url: "/api/whatsapp/media/3" }),
-      msg("d1", "document", { media_url: "/api/whatsapp/media/4" }),
+      msg("d1", "document", { media_url: "/api/whatsapp/media/4", content_text: "invoice.pdf" }),
       msg("i2", "image", { media_url: "https://x.supabase.co/photo.png" }),
     ]);
 
-    expect(items.map((i) => i.messageId)).toEqual(["i1", "v1", "i2"]);
-    expect(items.map((i) => i.kind)).toEqual(["image", "video", "image"]);
+    expect(items.map((i) => i.messageId)).toEqual(["i1", "a1", "v1", "d1", "i2"]);
+    expect(items.map((i) => i.kind)).toEqual(["image", "audio", "video", "document", "image"]);
+    expect(items[3].filename).toBe("invoice.pdf");
   });
 
   it("skips media whose bytes we have no URL for", () => {

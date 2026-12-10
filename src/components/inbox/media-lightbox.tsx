@@ -7,8 +7,13 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  FileText,
+  Film,
+  FolderDown,
+  Image as ImageIcon,
   ImageOff,
   Loader2,
+  Volume2,
   ZoomIn,
   ZoomOut,
   type LucideIcon,
@@ -16,6 +21,8 @@ import {
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -24,31 +31,39 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useMediaBlobUrl } from "@/hooks/use-media-blob-url";
-import { downloadMediaMessage } from "@/lib/media/download";
-import { galleryIndexOf, type MediaGalleryItem } from "@/lib/media/gallery";
+import { loadMediaBlob } from "@/lib/media/blob-cache";
+import {
+  downloadMediaMessage,
+  saveMediaMessageAs,
+} from "@/lib/media/download";
+import { mediaFilename } from "@/lib/media/filename";
+import {
+  galleryIndexOf,
+  type MediaGalleryItem,
+  type MediaGalleryKind,
+} from "@/lib/media/gallery";
 
 /**
- * Full-size viewer for the images and videos in the open conversation
- * (issue #373). One instance lives at the thread level rather than one per
- * bubble, which is what lets ← / → page through the whole thread's media
- * instead of just re-opening the one that was clicked.
- *
- * `activeId` is a `messages.id`, not an index: the thread's message list is
- * live (realtime inserts, optimistic bubbles being swapped for their real
- * rows), so an index would silently start pointing at a different photo.
+ * Full-featured modal viewer for all inbox conversation attachments:
+ * images (with zoom), videos, audio recordings, and documents (PDF,
+ * text/code/CSV, images, and downloadable office/archive files).
  */
 
 type Translator = ReturnType<typeof useTranslations>;
 
-/** Leaves room for the caption and the header inside a 100vh dialog. */
-const MEDIA_MAX_HEIGHT = "max-h-[75vh]";
+const MEDIA_MAX_HEIGHT = "max-h-[72vh]";
+
+const KIND_ICON: Record<MediaGalleryKind, LucideIcon> = {
+  image: ImageIcon,
+  video: Film,
+  audio: Volume2,
+  document: FileText,
+};
 
 interface MediaLightboxProps {
   items: MediaGalleryItem[];
-  /** `messages.id` of the item on screen; null closes the viewer. */
   activeId: string | null;
   onActiveIdChange: (id: string | null) => void;
-  /** Display name used for customer-sent media. */
   contactLabel: string;
 }
 
@@ -63,11 +78,10 @@ export function MediaLightbox({
   const index = galleryIndexOf(items, activeId);
   const item = index >= 0 ? items[index] : null;
 
-  // Zoom is tracked by id, not a boolean, so moving to the next photo shows
-  // it fit-to-screen without an effect resetting the flag after the fact.
   const [zoomedId, setZoomedId] = useState<string | null>(null);
   const zoomed = activeId !== null && zoomedId === activeId;
   const [downloading, setDownloading] = useState(false);
+  const [savingAs, setSavingAs] = useState(false);
 
   const toggleZoom = useCallback(() => {
     setZoomedId((current) => (current === activeId ? null : activeId));
@@ -81,11 +95,6 @@ export function MediaLightbox({
     [items, onActiveIdChange],
   );
 
-  // Arrow keys page through the gallery. Bound on window so it works
-  // whichever control inside has focus, and in the CAPTURE phase because
-  // base-ui's popup stops arrow-key propagation for its own focus
-  // management — a bubble-phase listener here never fires. Esc is left
-  // alone; the dialog already closes on it.
   useEffect(() => {
     if (index < 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,10 +122,31 @@ export function MediaLightbox({
     }
   }, [downloading, item, t]);
 
+  const handleSaveAs = useCallback(async () => {
+    if (!item || savingAs) return;
+    setSavingAs(true);
+    try {
+      await saveMediaMessageAs(item.message);
+    } catch {
+      toast.error(t("downloadFailed"));
+    } finally {
+      setSavingAs(false);
+    }
+  }, [savingAs, item, t]);
+
   if (!item) return null;
 
   const authorLabel = item.fromCustomer ? contactLabel : t("you");
   const timestamp = format(new Date(item.createdAt), "MMM d, yyyy HH:mm");
+  const KindIcon = KIND_ICON[item.kind];
+  const kindLabel =
+    item.kind === "image"
+      ? t("kindImage")
+      : item.kind === "video"
+        ? t("kindVideo")
+        : item.kind === "audio"
+          ? t("kindAudio")
+          : t("kindDocument");
 
   return (
     <Dialog
@@ -125,21 +155,28 @@ export function MediaLightbox({
         if (!open) onActiveIdChange(null);
       }}
     >
-      <DialogContent className="flex w-auto max-w-[95vw] flex-col gap-3 p-3 sm:max-w-[min(95vw,72rem)]">
-        {/* pr-9 keeps the toolbar clear of the dialog's own close button. */}
-        <DialogHeader className="flex-row items-start gap-3 pr-9">
-          <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate">{authorLabel}</DialogTitle>
+      <DialogContent className="flex w-full max-w-[95vw] flex-col gap-4 p-4 sm:p-5 sm:max-w-[min(95vw,64rem)]">
+        {/* pr-9 keeps toolbar clear of DialogContent's top-right close button */}
+        <DialogHeader className="flex-row flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pr-9">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <DialogTitle className="truncate">{authorLabel}</DialogTitle>
+              <Badge variant="outline" className="gap-1 text-[11px] font-medium">
+                <KindIcon className="size-3 text-primary" />
+                {kindLabel}
+              </Badge>
+              {items.length > 1 && (
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {t("counter", { index: index + 1, total: items.length })}
+                </span>
+              )}
+            </div>
             <DialogDescription className="truncate text-xs">
-              {timestamp}
+              {item.filename} &middot; {timestamp}
             </DialogDescription>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {items.length > 1 && (
-              <span className="mr-1 text-xs tabular-nums text-muted-foreground">
-                {t("counter", { index: index + 1, total: items.length })}
-              </span>
-            )}
+
+          <div className="flex shrink-0 items-center gap-1.5">
             {item.kind === "image" && (
               <ToolbarButton
                 icon={zoomed ? ZoomOut : ZoomIn}
@@ -153,20 +190,43 @@ export function MediaLightbox({
               rel="noopener noreferrer"
               aria-label={t("openOriginal")}
               title={t("openOriginal")}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ExternalLink className="h-4 w-4" />
             </a>
-            <ToolbarButton
-              icon={Download}
-              label={t("download")}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSaveAs}
+              disabled={savingAs}
+              className="h-8 gap-1.5"
+            >
+              {savingAs ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FolderDown className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">{t("saveAs")}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
               onClick={handleDownload}
-              busy={downloading}
-            />
+              disabled={downloading}
+              className="h-8 gap-1.5"
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>{t("download")}</span>
+            </Button>
           </div>
         </DialogHeader>
 
-        <div className="relative flex items-center justify-center">
+        <div className="relative flex min-h-[220px] items-center justify-center">
           {item.kind === "image" ? (
             <LightboxImage
               item={item}
@@ -174,13 +234,31 @@ export function MediaLightbox({
               onToggleZoom={toggleZoom}
               t={t}
             />
+          ) : item.kind === "video" ? (
+            <div className="flex w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-black">
+              <video
+                key={item.url}
+                src={item.url}
+                controls
+                preload="metadata"
+                className={cn(MEDIA_MAX_HEIGHT, "w-full rounded-lg")}
+              />
+            </div>
+          ) : item.kind === "audio" ? (
+            <LightboxAudio
+              item={item}
+              onDownload={handleDownload}
+              downloading={downloading}
+              t={t}
+            />
           ) : (
-            <video
-              // Plain URL, never a blob — the player should stream.
-              src={item.url}
-              controls
-              preload="metadata"
-              className={cn(MEDIA_MAX_HEIGHT, "max-w-full rounded-lg")}
+            <LightboxDocument
+              item={item}
+              onDownload={handleDownload}
+              onSaveAs={handleSaveAs}
+              downloading={downloading}
+              savingAs={savingAs}
+              t={t}
             />
           )}
 
@@ -204,8 +282,8 @@ export function MediaLightbox({
           )}
         </div>
 
-        {item.caption && (
-          <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm">
+        {item.caption && item.kind !== "document" && (
+          <p className="max-h-24 overflow-y-auto rounded-lg border border-border bg-card-2 px-3 py-2 whitespace-pre-wrap break-words text-sm text-foreground">
             {item.caption}
           </p>
         )}
@@ -225,14 +303,12 @@ function LightboxImage({
   onToggleZoom: () => void;
   t: Translator;
 }) {
-  // Hits the blob cache when the thumbnail already pulled these bytes, so
-  // opening the viewer is instant rather than a second trip through Meta.
   const { src, status } = useMediaBlobUrl(item.url);
   const [broken, setBroken] = useState(false);
 
   if (status === "error" || broken) {
     return (
-      <div className="flex h-64 w-full min-w-64 flex-col items-center justify-center gap-2 rounded-lg bg-muted text-sm text-muted-foreground">
+      <div className="flex h-64 w-full min-w-64 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card-2 text-sm text-muted-foreground">
         <ImageOff className="h-8 w-8" />
         <span>{t("failed")}</span>
       </div>
@@ -241,21 +317,14 @@ function LightboxImage({
 
   if (status !== "ready" || !src) {
     return (
-      <div className="flex h-64 w-full min-w-64 items-center justify-center rounded-lg bg-muted">
+      <div className="flex h-64 w-full min-w-64 items-center justify-center rounded-xl border border-border bg-card-2">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
   return (
-    // When zoomed the image renders at natural size and this box scrolls;
-    // otherwise it's capped to the viewport. Centring is `mx-auto` on the
-    // image rather than `justify-center` here on purpose: a flex-centred
-    // child that overflows its scroll container spills equally both ways and
-    // the left half becomes unreachable (scrollWidth stops at the right
-    // overflow). Auto margins on a block child collapse to 0 once it's
-    // wider, so the whole image stays scrollable.
-    <div className={cn("w-full", MEDIA_MAX_HEIGHT, zoomed && "overflow-auto")}>
+    <div className={cn("w-full rounded-xl border border-border bg-card-2/60 p-2", MEDIA_MAX_HEIGHT, zoomed && "overflow-auto")}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
@@ -266,9 +335,276 @@ function LightboxImage({
           "mx-auto block rounded-lg",
           zoomed
             ? "max-w-none cursor-zoom-out"
-            : cn(MEDIA_MAX_HEIGHT, "max-w-full cursor-zoom-in object-contain"),
+            : "max-h-[68vh] max-w-full cursor-zoom-in object-contain",
         )}
       />
+    </div>
+  );
+}
+
+function LightboxAudio({
+  item,
+  onDownload,
+  downloading,
+  t,
+}: {
+  item: MediaGalleryItem;
+  onDownload: () => void;
+  downloading: boolean;
+  t: Translator;
+}) {
+  const filename = mediaFilename(item.message, item.mimeType);
+
+  return (
+    <div className="w-full max-w-xl rounded-xl border border-border bg-card-2 p-6 space-y-5">
+      <div className="flex items-center gap-3.5">
+        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary-soft text-primary">
+          <Volume2 className="size-6" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-foreground">{filename}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {item.mimeType || t("kindAudio")}
+          </p>
+        </div>
+      </div>
+
+      <audio
+        key={item.url}
+        src={item.url}
+        controls
+        preload="metadata"
+        className="w-full"
+      />
+
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          {t("openInNewTab")}
+        </a>
+        <Button type="button" size="sm" onClick={onDownload} disabled={downloading}>
+          {downloading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          {t("download")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface LoadedDocumentState {
+  url: string;
+  objectUrl: string | null;
+  mime: string;
+  size: number;
+  textContent: string | null;
+  failed: boolean;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isTextDocument(mime: string, filename: string): boolean {
+  const lowerMime = mime.toLowerCase();
+  const lowerName = filename.toLowerCase();
+  return (
+    lowerMime.startsWith("text/") ||
+    lowerMime === "application/json" ||
+    /\.(txt|csv|json|md|log|xml)$/i.test(lowerName)
+  );
+}
+
+function LightboxDocument({
+  item,
+  onDownload,
+  onSaveAs,
+  downloading,
+  savingAs,
+  t,
+}: {
+  item: MediaGalleryItem;
+  onDownload: () => void;
+  onSaveAs: () => void;
+  downloading: boolean;
+  savingAs: boolean;
+  t: Translator;
+}) {
+  const [loaded, setLoaded] = useState<LoadedDocumentState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let mintedUrl: string | null = null;
+
+    loadMediaBlob(item.url)
+      .then(async (blob) => {
+        if (cancelled) return;
+        const mime = (blob.type || item.mimeType || "application/octet-stream")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        const resolvedName = mediaFilename(item.message, mime);
+        mintedUrl = URL.createObjectURL(blob);
+
+        let textContent: string | null = null;
+        if (isTextDocument(mime, resolvedName) && blob.size <= 512 * 1024) {
+          textContent = await blob.text();
+        }
+
+        if (cancelled) {
+          if (mintedUrl) URL.revokeObjectURL(mintedUrl);
+          return;
+        }
+
+        setLoaded({
+          url: item.url,
+          objectUrl: mintedUrl,
+          mime,
+          size: blob.size,
+          textContent,
+          failed: false,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoaded({
+          url: item.url,
+          objectUrl: null,
+          mime: item.mimeType || "",
+          size: 0,
+          textContent: null,
+          failed: true,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      if (mintedUrl) URL.revokeObjectURL(mintedUrl);
+    };
+  }, [item.url, item.message, item.mimeType]);
+
+  const current = loaded?.url === item.url ? loaded : null;
+  const resolvedName = mediaFilename(item.message, current?.mime || item.mimeType);
+  const resolvedMime = current?.mime || item.mimeType || "";
+  const isPdf =
+    resolvedMime.includes("pdf") || resolvedName.toLowerCase().endsWith(".pdf");
+  const isImageDoc =
+    resolvedMime.startsWith("image/") ||
+    /\.(png|jpe?g|webp|gif|svg)$/i.test(resolvedName);
+
+  if (!current) {
+    return (
+      <div className="flex h-72 w-full flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card-2">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <p className="text-xs text-muted-foreground">{t("loadingPreview")}</p>
+      </div>
+    );
+  }
+
+  if (!current.failed && isPdf && current.objectUrl) {
+    return (
+      <iframe
+        src={`${current.objectUrl}#view=FitH`}
+        title={resolvedName}
+        className="h-[70vh] w-full rounded-xl border border-border bg-white"
+      />
+    );
+  }
+
+  if (!current.failed && isImageDoc && current.objectUrl) {
+    return (
+      <div className="flex w-full items-center justify-center rounded-xl border border-border bg-card-2 p-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={current.objectUrl}
+          alt={resolvedName}
+          className="max-h-[68vh] max-w-full rounded-lg object-contain"
+        />
+      </div>
+    );
+  }
+
+  if (!current.failed && current.textContent !== null) {
+    return (
+      <div className="w-full rounded-xl border border-border bg-card-2">
+        <div className="flex items-center justify-between border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          <span className="truncate font-mono">{resolvedName}</span>
+          {current.size > 0 && (
+            <span className="shrink-0 tabular-nums">{formatBytes(current.size)}</span>
+          )}
+        </div>
+        <pre className="max-h-[62vh] overflow-auto p-4 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words">
+          {current.textContent}
+        </pre>
+      </div>
+    );
+  }
+
+  const ext = resolvedName.includes(".")
+    ? resolvedName.split(".").pop()?.toUpperCase()
+    : "FILE";
+
+  return (
+    <div className="flex w-full max-w-lg flex-col items-center rounded-xl border border-border bg-card-2 px-6 py-10 text-center">
+      <div className="flex size-14 items-center justify-center rounded-xl border border-primary/20 bg-primary-soft text-primary">
+        <FileText className="size-7" />
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <span className="max-w-xs truncate text-sm font-semibold text-foreground">
+          {resolvedName}
+        </span>
+        {ext && <Badge variant="outline">{ext}</Badge>}
+      </div>
+
+      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+        {current.size > 0 && <span className="tabular-nums">{formatBytes(current.size)}</span>}
+        {current.size > 0 && resolvedMime && <span>&middot;</span>}
+        {resolvedMime && <span>{resolvedMime}</span>}
+      </div>
+
+      <p className="mt-3 max-w-sm text-xs leading-relaxed text-muted-foreground">
+        {current.failed ? t("failed") : t("previewUnavailable")}
+      </p>
+
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          {t("openInNewTab")}
+        </a>
+        <Button type="button" variant="outline" size="sm" onClick={onSaveAs} disabled={savingAs}>
+          {savingAs ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <FolderDown className="h-3.5 w-3.5" />
+          )}
+          {t("saveAs")}
+        </Button>
+        <Button type="button" size="sm" onClick={onDownload} disabled={downloading}>
+          {downloading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          {t("download")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -291,7 +627,7 @@ function ToolbarButton({
       disabled={busy}
       aria-label={label}
       title={label}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
     >
       {busy ? (
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -323,8 +659,8 @@ function NavButton({
       aria-label={label}
       title={label}
       className={cn(
-        "absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border/60 bg-background/85 text-foreground shadow-md backdrop-blur-sm transition-colors hover:bg-background disabled:pointer-events-none disabled:opacity-0",
-        side === "left" ? "left-1" : "right-1",
+        "absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-0",
+        side === "left" ? "left-2" : "right-2",
       )}
     >
       <Icon className="h-5 w-5" />

@@ -175,7 +175,18 @@ export function MessageThread({
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const lastMessageIdRef = useRef<string | null>(null);
+  const lastConversationIdRef = useRef<string | null>(null);
+  const pendingInitialScrollRef = useRef(false);
+  const isNearBottomRef = useRef(true);
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [reactions, setReactions] = useState<MessageReaction[]>([]);
@@ -299,7 +310,19 @@ export function MessageThread({
   useEffect(() => {
     if (!conversationId) {
       setHasMoreOlder(false);
+      lastConversationIdRef.current = null;
+      pendingInitialScrollRef.current = false;
+      lastMessageIdRef.current = null;
       return;
+    }
+
+    // Arm initial bottom-scroll whenever switching to a conversation so we
+    // snap cleanly once loading finishes and the real messages mount.
+    if (lastConversationIdRef.current !== conversationId) {
+      lastConversationIdRef.current = conversationId;
+      pendingInitialScrollRef.current = true;
+      isNearBottomRef.current = true;
+      lastMessageIdRef.current = null;
     }
 
     const supabase = createClient();
@@ -388,6 +411,8 @@ export function MessageThread({
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       const target = e.currentTarget;
+      isNearBottomRef.current =
+        target.scrollHeight - target.scrollTop - target.clientHeight < 120;
       if (target.scrollTop <= 40 && hasMoreOlder && !loadingOlder) {
         void handleLoadOlder();
       }
@@ -527,17 +552,40 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom only when a new latest message arrives,
-  // or on initial conversation load, but NOT when older messages are prepended.
+  // Auto-scroll to bottom when initial messages finish mounting or a new
+  // latest message arrives, without hijacking position when loading older rows.
   useEffect(() => {
+    if (loading) return;
+    if (messages.length === 0) return;
+
     const latestId = messages[messages.length - 1]?.id ?? null;
-    if (latestId !== lastMessageIdRef.current) {
+    if (pendingInitialScrollRef.current || latestId !== lastMessageIdRef.current) {
       lastMessageIdRef.current = latestId;
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
+      pendingInitialScrollRef.current = false;
+      isNearBottomRef.current = true;
+      scrollToBottom();
+      const raf = requestAnimationFrame(() => {
+        scrollToBottom();
+      });
+      return () => cancelAnimationFrame(raf);
     }
-  }, [messages]);
+  }, [messages, loading, scrollToBottom]);
+
+  // Keep pinned to the bottom when async media thumbnails/cards change height
+  // right after opening a thread, as long as the user hasn't scrolled up.
+  useEffect(() => {
+    if (loading || messages.length === 0) return;
+    const contentEl = contentRef.current;
+    if (!contentEl || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) {
+        scrollToBottom();
+      }
+    });
+    observer.observe(contentEl);
+    return () => observer.disconnect();
+  }, [loading, messages.length, scrollToBottom]);
 
   const handleSend = useCallback(
     async (text: string, replyToId?: string) => {
@@ -556,6 +604,7 @@ export function MessageThread({
         created_at: new Date().toISOString(),
         reply_to_message_id: replyToId,
       };
+      isNearBottomRef.current = true;
       onNewMessage(optimisticMsg);
       setReplyTo(null);
 
@@ -620,6 +669,7 @@ export function MessageThread({
         created_at: new Date().toISOString(),
         reply_to_message_id: payload.replyToId,
       };
+      isNearBottomRef.current = true;
       onNewMessage(optimisticMsg);
       setReplyTo(null);
 
@@ -1183,7 +1233,7 @@ export function MessageThread({
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div ref={contentRef} className="space-y-4">
             {loadingOlder && (
               <div className="flex items-center justify-center py-2 text-xs text-muted-foreground">
                 <div className="mr-2 h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
