@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, Loader2, Trash2, ShieldAlert, KeyRound, Mail } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/firebase/browser-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

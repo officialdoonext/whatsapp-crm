@@ -20,7 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { buildSignatureHeader } from '@/lib/webhooks/sign';

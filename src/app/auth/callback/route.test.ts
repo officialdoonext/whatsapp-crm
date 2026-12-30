@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
 }));
 
-vi.mock('@/lib/supabase/server', () => ({
+vi.mock('@/lib/firebase/server-client', () => ({
   createClient: mocks.createClient,
 }));
 

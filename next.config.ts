@@ -47,17 +47,15 @@ const SECURITY_HEADERS = [
       // https URLs paste-able from the UI), OG images, data URLs for
       // tiny inline assets.
       "img-src 'self' data: blob: https:",
-      // Outbound media previews (blob: from MediaRecorder + file picker)
-      // and Supabase public-bucket audio/video the inbox renders.
-      "media-src 'self' blob: https://*.supabase.co data:",
+      // Firebase Storage URLs and outbound media previews (blob: from MediaRecorder + file picker)
+      "media-src 'self' blob: https://firebasestorage.googleapis.com https://*.firebasestorage.app https://storage.googleapis.com data:",
       "font-src 'self' data: https://fonts.gstatic.com",
-      // Supabase REST + realtime (WSS), local dev HMR websockets (ws://),
-      // and outbound API endpoints.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https: ws: wss: data: blob:",
+      // Firebase Auth / Firestore / Storage APIs + realtime sockets + outbound API endpoints.
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasestorage.app https: ws: wss: data: blob:",
       "worker-src 'self' blob:",
       // Allow PDF and document previews inside the inbox media modal (blob:
-      // object URLs from our auth proxy and Supabase chat-media buckets).
-      "frame-src 'self' blob: https://*.supabase.co",
+      // object URLs from our auth proxy and Firebase Storage buckets).
+      "frame-src 'self' blob: https://firebasestorage.googleapis.com https://*.firebasestorage.app https://storage.googleapis.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

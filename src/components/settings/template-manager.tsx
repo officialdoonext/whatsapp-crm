@@ -13,7 +13,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { createClient } from '@/lib/firebase/browser-client';
 import {
   uploadAccountMedia,
   MEDIA_MAX_BYTES_BY_KIND,

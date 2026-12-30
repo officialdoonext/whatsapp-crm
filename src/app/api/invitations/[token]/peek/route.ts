@@ -29,7 +29,7 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
-import { createClient } from "@/lib/supabase/server";
+import { createServerClient as createClient } from "@/lib/firebase/server-client";
 
 /**
  * Best-effort client IP. The `x-forwarded-for` header is what

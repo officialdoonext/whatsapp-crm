@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { createClient } from '@/lib/firebase/browser-client';
 import { useAuth } from '@/hooks/use-auth';
 import {
   BATCH_SEND_ATTEMPTS,
@@ -12,7 +12,7 @@ import {
   type AudienceConfig,
 } from '@/lib/broadcast-audience';
 import { normalizeKey } from '@/lib/contacts/dedupe';
-import { fetchAllInChunks, fetchAllPages } from '@/lib/supabase/paged-query';
+import { fetchAllInChunks, fetchAllPages } from '@/lib/firebase/paged-query';
 import { BroadcastRecipient, Contact, MessageTemplate } from '@/types';
 import { getT } from '@/lib/i18n/translate';
 

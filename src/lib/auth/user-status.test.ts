@@ -5,7 +5,7 @@ import {
   buildCallAdminUrl,
   ADMIN_CONTACT_PHONE,
 } from "./user-status";
-import type { User } from "@supabase/supabase-js";
+import type { ServerAuthUser as User } from "@/lib/firebase/session";
 
 describe("checkUserAccess", () => {
   const futureDate = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString();
@@ -51,6 +51,28 @@ describe("checkUserAccess", () => {
     const res = checkUserAccess(user);
     expect(res.isAllowed).toBe(true);
     expect(res.reason).toBeNull();
+  });
+
+  it("allows access for Postgres-formatted and Firestore Timestamp expiry dates", () => {
+    const user = { id: "u-1", user_metadata: {} } as unknown as User;
+    expect(
+      checkUserAccess(user, {
+        status: "active",
+        expiry_date: "2028-06-01 12:26:36.209127+00",
+      }).isAllowed,
+    ).toBe(true);
+    expect(
+      checkUserAccess(user, {
+        status: "active",
+        expiry_date: "2028-06-01",
+      }).isAllowed,
+    ).toBe(true);
+    expect(
+      checkUserAccess(user, {
+        status: "active",
+        expiry_date: { _seconds: Math.floor(Date.now() / 1000) + 86400 },
+      }).isAllowed,
+    ).toBe(true);
   });
 });
 

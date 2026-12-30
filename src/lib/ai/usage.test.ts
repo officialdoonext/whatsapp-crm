@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { logAiUsage } from './usage'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client'
 
 function fakeDb() {
   const insert = vi.fn().mockResolvedValue({ error: null })

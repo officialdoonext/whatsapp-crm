@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/firebase/server-client'
 import { requireRole } from '@/lib/auth/account'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { verifyMetaCatalog, getWabaCatalogs } from '@/lib/whatsapp/meta-catalog'

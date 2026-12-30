@@ -1,75 +1,91 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { getFirebaseDb } from "@/lib/firebase/client";
+import { createBrowserFirebaseClient as createClient } from "@/lib/firebase/browser-client";
+import { useAuth } from "@/hooks/use-auth";
 import type { Conversation } from "@/types";
 
-/**
- * Count of conversations with at least one unread inbound message for
- * the current user. Used by the sidebar to surface a green dot on the
- * Inbox nav entry when the user is elsewhere in the app.
- *
- * Lives on its own realtime channel (distinct from the inbox page's
- * "inbox-realtime") so both can coexist without sharing state.
- */
 export function useTotalUnread(): number {
+  const { accountId } = useAuth();
   const [total, setTotal] = useState(0);
-
-  // Keep a live local mirror of {id: unread_count} so INSERT/UPDATE/DELETE
-  // events can adjust the total in O(1) without refetching.
   const countsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
-    const supabase = createClient();
+    if (!accountId) return;
+    const client = createClient();
+    const db = getFirebaseDb();
     let cancelled = false;
 
-    // Initial load. RLS scopes this to the signed-in user automatically —
-    // no explicit user_id filter needed here.
-    (async () => {
-      const { data, error } = await supabase
+    const recount = () => {
+      let sum = 0;
+      for (const n of countsRef.current.values()) if (n > 0) sum += 1;
+      setTotal(sum);
+    };
+
+    const loadInitial = async () => {
+      const { data, error } = await client
         .from("conversations")
         .select("id, unread_count");
-      if (cancelled || error || !data) return;
+      if (cancelled || error || !Array.isArray(data)) return;
 
       const map = new Map<string, number>();
-      let sum = 0;
-      for (const row of data as { id: string; unread_count: number }[]) {
-        const n = row.unread_count ?? 0;
-        map.set(row.id, n);
-        if (n > 0) sum += 1;
+      for (const row of data as Array<{ id: string; unread_count: number }>) {
+        map.set(row.id, row.unread_count ?? 0);
       }
       countsRef.current = map;
-      setTotal(sum);
-    })();
+      recount();
+    };
 
-    const channelName = `total-unread-realtime-${Math.random().toString(36).slice(2, 9)}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          const map = countsRef.current;
-          if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<Conversation>;
-            if (oldRow.id) map.delete(oldRow.id);
-          } else {
-            const row = payload.new as Conversation;
-            map.set(row.id, row.unread_count ?? 0);
+    void loadInitial();
+
+    let initialized = false;
+    let unsubSnapshot: (() => void) | null = null;
+    try {
+      const q = query(
+        collection(db, "conversations"),
+        where("account_id", "==", accountId),
+      );
+      unsubSnapshot = onSnapshot(
+        q,
+        (snapshot) => {
+          if (!initialized) {
+            initialized = true;
+            const map = new Map<string, number>();
+            for (const d of snapshot.docs) {
+              map.set(d.id, Number(d.data().unread_count ?? 0));
+            }
+            countsRef.current = map;
+            recount();
+            return;
           }
-          // Recompute — cheap, conversations per user stay small.
-          let sum = 0;
-          for (const n of map.values()) if (n > 0) sum += 1;
-          setTotal(sum);
+          for (const change of snapshot.docChanges()) {
+            const row = { id: change.doc.id, ...change.doc.data() } as Conversation;
+            if (change.type === "removed") {
+              countsRef.current.delete(change.doc.id);
+            } else {
+              countsRef.current.set(row.id, row.unread_count ?? 0);
+            }
+          }
+          recount();
         },
-      )
-      .subscribe();
+        () => {
+          // Graceful fallback via periodic poll when Firestore rules aren't deployed
+        },
+      );
+    } catch {
+      // Ignore snapshot init errors
+    }
+
+    const poll = setInterval(() => void loadInitial(), 30_000);
 
     return () => {
       cancelled = true;
-      supabase.removeChannel(channel);
+      clearInterval(poll);
+      unsubSnapshot?.();
     };
-  }, []);
+  }, [accountId]);
 
   return total;
 }

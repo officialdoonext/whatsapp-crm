@@ -19,7 +19,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
-import type { PostgrestError } from "@supabase/supabase-js";
+import type { DbError } from "@/lib/firebase/types";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import {
@@ -31,7 +31,7 @@ import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api");
 
-function rpcErrorToResponse(err: PostgrestError): NextResponse {
+function rpcErrorToResponse(err: DbError): NextResponse {
   if (err.code === "42501") {
     return NextResponse.json({ error: err.message }, { status: 403 });
   }
@@ -45,13 +45,11 @@ function rpcErrorToResponse(err: PostgrestError): NextResponse {
   );
 }
 
-// Crude shape check — full UUID validation happens DB-side when
-// the FK / lookup runs. This guards against obviously-wrong input
-// (numbers, objects) before we round-trip.
-function looksLikeUuid(v: unknown): v is string {
+// Accepts Firebase Auth UIDs as well as legacy UUID strings.
+function looksLikeUserId(v: unknown): v is string {
   return (
     typeof v === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+    /^[a-zA-Z0-9_-]{6,128}$/.test(v)
   );
 }
 
@@ -77,7 +75,7 @@ export async function POST(request: Request) {
       | null;
     const newOwnerUserId = body?.newOwnerUserId;
 
-    if (!looksLikeUuid(newOwnerUserId)) {
+    if (!looksLikeUserId(newOwnerUserId)) {
       return NextResponse.json(
         { error: t('account.newOwnerInvalid') },
         { status: 400 },

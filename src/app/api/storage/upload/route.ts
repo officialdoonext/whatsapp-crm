@@ -127,8 +127,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Graceful Fallback (Supabase Storage or Base64 Data URL for testing)
-    // Try uploading to Supabase Storage bucket 'media' or 'catalog'
+    // 4. Graceful Fallback (Firebase Storage or Base64 Data URL)
     const storagePath = `products/${accountId}/${Date.now()}_${fileName.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
     const { data: sData, error: sErr } = await supabase.storage
       .from('media')
@@ -138,12 +137,11 @@ export async function POST(request: Request) {
       });
 
     if (!sErr && sData) {
-      const { data: publicUrlData } = supabase.storage.from('media').getPublicUrl(storagePath);
       return NextResponse.json({
-        url: publicUrlData.publicUrl,
-        provider: 'supabase',
+        url: sData.publicUrl,
+        provider: 'firebase',
         fileName,
-        note: 'Uploaded to local storage. Configure ImageKit or Cloudinary in Integrations for direct CDN delivery.',
+        note: 'Uploaded to Firebase Storage. Configure ImageKit or Cloudinary in Integrations for custom CDN delivery.',
       });
     }
 

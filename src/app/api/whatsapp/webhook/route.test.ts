@@ -54,8 +54,9 @@ vi.mock('next/server', () => ({
   },
 }))
 
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({
+vi.mock('@/lib/firebase/server-client', () => ({
+  createServerClient: () => Promise.resolve({}),
+  createAdminClient: () => ({
     from(table: string) {
       switch (table) {
         case 'whatsapp_config':

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-
-import { createClient } from "@/lib/supabase/client";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { getFirebaseDb } from "@/lib/firebase/client";
+import { createBrowserFirebaseClient as createClient } from "@/lib/firebase/browser-client";
 import { useAuth } from "@/hooks/use-auth";
 import {
   derivePresence,
@@ -12,53 +12,27 @@ import {
   type StoredPresence,
 } from "@/lib/presence";
 
-// How often the viewer re-derives presence locally. The online→offline
-// transition fires NO database event (it's just the clock passing the
-// staleness threshold), so without this tick a member who closes their
-// tab would appear online forever. ~15s keeps "offline" responsive
-// without busy-spinning.
 const RE_DERIVE_MS = 15_000;
 
 type PresenceMap = Map<string, PresenceRow>;
 
 interface UsePresenceResult {
-  /** Derived status for one member (defaults to offline if unseen). */
   getPresence: (userId: string) => PresenceStatus;
-  /** Raw row for tooltips ("last seen …"). */
   getRow: (userId: string) => PresenceRow | undefined;
-  /**
-   * The clock value the hook is currently deriving against. Pass this
-   * to `presenceLabel` / `formatLastSeen` so labels stay in lockstep
-   * with the dots (both advance on the same ~15s re-derive tick).
-   */
   now: number;
 }
 
-/**
- * Live presence for every member of the caller's account. Reads the
- * `member_presence` table (RLS-scoped to the account), subscribes to
- * Realtime changes, and re-derives "offline" on a local timer.
- *
- * Account comes from useAuth; pass `enabled: false` to opt a consumer
- * out (e.g. while a parent sheet is closed).
- */
 export function usePresence(enabled = true): UsePresenceResult {
   const { accountId } = useAuth();
-
-  // Presence rows keyed by user_id, held in immutable state — each
-  // update replaces the Map so React renders and the derived getters
-  // recompute. No ref/version dance needed.
   const [rows, setRows] = useState<PresenceMap>(() => new Map());
-
-  // `now` ticks so derivePresence re-evaluates staleness over time.
   const [now, setNow] = useState(() => Date.now());
-
   const active = enabled && !!accountId;
 
   useEffect(() => {
     if (!active || !accountId) return;
 
-    const supabase = createClient();
+    const client = createClient();
+    const db = getFirebaseDb();
     let cancelled = false;
 
     const applyRow = (row: {
@@ -76,71 +50,62 @@ export function usePresence(enabled = true): UsePresenceResult {
       });
     };
 
-    // Subscribe FIRST, then snapshot. The snapshot MERGES into whatever
-    // Realtime has already delivered (keeping the newer last_seen_at)
-    // rather than replacing the map — so an event that lands while the
-    // fetch is in flight isn't clobbered by a staler snapshot row.
-    const channel: RealtimeChannel = supabase
-      .channel(`presence:${accountId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "member_presence",
-          filter: `account_id=eq.${accountId}`,
-        },
-        (payload) => {
-          if (payload.eventType === "DELETE") {
-            const old = payload.old as { user_id?: string };
-            if (!old.user_id) return;
-            setRows((prev) => {
-              if (!prev.has(old.user_id!)) return prev;
-              const next = new Map(prev);
-              next.delete(old.user_id!);
-              return next;
-            });
-            return;
+    let unsubSnapshot: (() => void) | null = null;
+    try {
+      const q = query(
+        collection(db, "member_presence"),
+        where("account_id", "==", accountId),
+      );
+      unsubSnapshot = onSnapshot(
+        q,
+        (snapshot) => {
+          for (const change of snapshot.docChanges()) {
+            const d = change.doc.data() as {
+              user_id?: string;
+              status?: StoredPresence;
+              last_seen_at?: string;
+            };
+            const uid = d.user_id || change.doc.id;
+            if (change.type === "removed") {
+              setRows((prev) => {
+                if (!prev.has(uid)) return prev;
+                const next = new Map(prev);
+                next.delete(uid);
+                return next;
+              });
+            } else if (d.status && d.last_seen_at) {
+              applyRow({
+                user_id: uid,
+                status: d.status,
+                last_seen_at: d.last_seen_at,
+              });
+            }
           }
-          applyRow(
-            payload.new as {
-              user_id: string;
-              status: StoredPresence;
-              last_seen_at: string;
-            },
-          );
         },
-      )
-      .subscribe();
+        () => {
+          // Non-fatal if Firestore security rules aren't deployed yet
+        },
+      );
+    } catch {
+      // Ignore snapshot init errors
+    }
 
-    supabase
+    client
       .from("member_presence")
       .select("user_id, status, last_seen_at")
       .eq("account_id", accountId)
       .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) {
-          const isNetworkError =
-            error.message?.includes("Failed to fetch") ||
-            error.message?.includes("NetworkError") ||
-            error.message?.includes("AbortError") ||
-            (typeof navigator !== "undefined" && !navigator.onLine);
-          if (!isNetworkError) {
-            console.warn("[usePresence] initial fetch warning:", error.message);
-          }
-          return;
-        }
+        if (cancelled || error || !Array.isArray(data)) return;
         setRows((prev) => {
           const next = new Map(prev);
-          for (const r of data ?? []) {
-            const userId = r.user_id as string;
+          for (const r of data as Array<Record<string, unknown>>) {
+            const userId = String(r.user_id ?? "");
+            if (!userId) continue;
             const incoming: PresenceRow = {
               status: r.status as StoredPresence,
-              last_seen_at: r.last_seen_at as string,
+              last_seen_at: String(r.last_seen_at ?? ""),
             };
             const existing = next.get(userId);
-            // A live event that arrived first must win over a staler
-            // snapshot row.
             if (
               !existing ||
               new Date(incoming.last_seen_at) >= new Date(existing.last_seen_at)
@@ -157,7 +122,7 @@ export function usePresence(enabled = true): UsePresenceResult {
     return () => {
       cancelled = true;
       clearInterval(tick);
-      supabase.removeChannel(channel);
+      unsubSnapshot?.();
     };
   }, [active, accountId]);
 

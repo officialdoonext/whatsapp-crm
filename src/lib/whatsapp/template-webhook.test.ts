@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,

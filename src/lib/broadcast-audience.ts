@@ -1,6 +1,6 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 
-import { fetchAllInChunks, fetchAllPages } from '@/lib/supabase/paged-query';
+import { fetchAllInChunks, fetchAllPages } from '@/lib/firebase/paged-query';
 import type { Contact } from '@/types';
 
 export type CustomFieldOperator = 'is' | 'is_not' | 'contains';

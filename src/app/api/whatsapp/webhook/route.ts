@@ -1,7 +1,5 @@
 import { NextResponse, after } from 'next/server'
-import '@/lib/supabase/websocket-polyfill'
-import { StubWebSocket } from '@/lib/supabase/websocket-polyfill'
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient, type AppDbClient } from '@/lib/firebase/server-client'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
@@ -34,23 +32,10 @@ import { recordMetric } from '@/lib/monitoring/metrics'
 export const maxDuration = 60
 
 // Lazy-initialized to avoid build-time crash when env vars are missing
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _adminClient: any = null
+let _adminClient: AppDbClient | null = null
 function supabaseAdmin() {
   if (!_adminClient) {
-    _adminClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-        realtime: {
-          transport: StubWebSocket as never,
-        },
-      }
-    )
+    _adminClient = createAdminClient()
   }
   return _adminClient
 }

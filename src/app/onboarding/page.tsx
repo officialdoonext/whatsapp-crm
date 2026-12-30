@@ -14,7 +14,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/firebase/browser-client";
+import { getFirebaseAuth, syncSessionCookie } from "@/lib/firebase/client";
 import {
   ADMIN_CONTACT_PHONE,
   ADMIN_CONTACT_PHONE_INTL,
@@ -75,14 +76,37 @@ function OnboardingContent() {
 
   const [checking, setChecking] = useState(false);
   const [justActivated, setJustActivated] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const fetchStatus = useCallback(async (isBackground = false) => {
     try {
       if (!isBackground) setChecking(true);
-      const res = await fetch("/api/account/status", { cache: "no-store" });
+      let res = await fetch("/api/account/status", { cache: "no-store" });
       if (res.ok) {
-        const data = await res.json();
+        let data = await res.json();
+
+        // If the server session cookie is missing, check if Firebase Auth in
+        // this browser has an active user and re-sync the session cookie.
+        if (data.reason === "unauthenticated") {
+          const fbUser = getFirebaseAuth().currentUser;
+          if (fbUser) {
+            const idToken = await fbUser.getIdToken().catch(() => null);
+            if (idToken) {
+              const synced = await syncSessionCookie(idToken);
+              if (synced.ok) {
+                res = await fetch("/api/account/status", { cache: "no-store" });
+                if (res.ok) {
+                  data = await res.json();
+                }
+              }
+            }
+          }
+        }
+
+        const isUnauth = data.reason === "unauthenticated";
+        setNeedsSignIn(isUnauth);
+
         setState((prev) => ({
           ...prev,
           loading: false,
@@ -96,7 +120,6 @@ function OnboardingContent() {
 
         if (data.isAllowed) {
           setJustActivated(true);
-          // Redirect immediately to dashboard
           setTimeout(() => {
             window.location.href = "/dashboard";
           }, 600);
@@ -264,25 +287,45 @@ function OnboardingContent() {
                   </Button>
                 </a>
 
-                {/* Check Status Button */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => fetchStatus(false)}
-                  disabled={checking}
-                  className="h-9 w-full text-xs text-muted-foreground hover:text-foreground gap-2 cursor-pointer"
-                >
-                  {checking ? (
-                    <Loader2 className="size-3.5 animate-spin text-emerald-500" />
-                  ) : (
-                    <span className="size-2 rounded-full bg-emerald-500" />
-                  )}
-                  <span>
-                    {checking
-                      ? "Checking status with server..."
-                      : "Already activated? Check Status"}
-                  </span>
-                </Button>
+                {/* Check Status / Sign In */}
+                {needsSignIn ? (
+                  <Link
+                    href={
+                      userEmail
+                        ? `/login?email=${encodeURIComponent(userEmail)}`
+                        : "/login"
+                    }
+                    className="w-full"
+                  >
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 w-full rounded-lg border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 font-semibold gap-2 cursor-pointer"
+                    >
+                      <span>Sign In to Check Status & Enter CRM</span>
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => fetchStatus(false)}
+                    disabled={checking}
+                    className="h-9 w-full text-xs text-muted-foreground hover:text-foreground gap-2 cursor-pointer"
+                  >
+                    {checking ? (
+                      <Loader2 className="size-3.5 animate-spin text-emerald-500" />
+                    ) : (
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                    )}
+                    <span>
+                      {checking
+                        ? "Checking status with server..."
+                        : "Already activated? Check Status"}
+                    </span>
+                  </Button>
+                )}
               </>
             )}
 

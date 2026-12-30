@@ -16,10 +16,10 @@
 // wizard still owns that; this makes an abandoned one recoverable.
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 
 import { BroadcastError, type BroadcastPlan } from '@/lib/whatsapp/broadcast-core';
-import { chunk } from '@/lib/supabase/paged-query';
+import { chunk } from '@/lib/firebase/paged-query';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { getCachedWhatsAppConfig } from '@/lib/whatsapp/config-cache';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';

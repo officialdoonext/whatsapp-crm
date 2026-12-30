@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 
 const DEFAULT_TAG_COLOR = '#3b82f6';
 

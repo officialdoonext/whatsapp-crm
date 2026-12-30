@@ -5,7 +5,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/firebase/browser-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -80,7 +80,7 @@ function SignupPageInner() {
       : "/dashboard";
     const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
 
-    const { data: signUpData, error } = await supabase.auth.signUp({
+    const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -99,17 +99,9 @@ function SignupPageInner() {
       return;
     }
 
-    // Requirement: "once acount created dont login directly"
-    // If Supabase returned a session, clear it immediately
-    if (signUpData?.session) {
-      try {
-        await supabase.auth.signOut();
-      } catch {
-        // ignore
-      }
-    }
-
-    // Redirect to onboarding page showing inactive status and administrator contact
+    // Keep the session active so /onboarding can poll /api/account/status
+    // and enter /dashboard immediately upon activation; middleware and
+    // DashboardShell block /dashboard and /api/* until status === "active".
     window.location.href = `/onboarding?reason=inactive&email=${encodeURIComponent(email)}`;
   };
 

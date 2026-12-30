@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/firebase/server-client'
 import { requireRole } from '@/lib/auth/account'
 import { createOrderPayment } from '@/lib/commerce/payment-service'
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message'

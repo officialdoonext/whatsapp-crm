@@ -3,7 +3,10 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { getFirebaseDb } from "@/lib/firebase/client";
+import { createBrowserFirebaseClient as createClient } from "@/lib/firebase/browser-client";
+import { useAuth } from "@/hooks/use-auth";
 import type { Message } from "@/types";
 import {
   DEFAULT_NOTIFICATION_LABELS,
@@ -20,10 +23,6 @@ import {
 
 const serverSnapshot = () => false;
 
-/**
- * The device-scoped "browser notifications" opt-in, kept in sync with
- * localStorage across this tab (settings toggle) and other tabs.
- */
 export function useBrowserNotifyPref(): boolean {
   return useSyncExternalStore(
     subscribeBrowserNotifyPref,
@@ -32,30 +31,12 @@ export function useBrowserNotifyPref(): boolean {
   );
 }
 
-/**
- * Desktop notifications for new inbound customer messages. Mount ONCE
- * per signed-in dashboard tab (the dashboard shell does this via
- * <BrowserNotificationsListener />) so alerts fire on any page.
- *
- * Listens for realtime INSERTs on `messages` — RLS scopes the stream to
- * the caller's account, same as useTotalUnread / useRealtime. Only
- * live events are considered: there is no initial fetch, so an existing
- * backlog never produces a burst of alerts on page load.
- *
- * Own channel name so it coexists with the inbox page's subscription
- * and the sidebar's unread counters.
- *
- * Fires only while a dashboard tab is open — there is no service worker
- * or Web Push here, so a closed browser stays quiet.
- */
 export function useBrowserNotifications(): void {
+  const { accountId } = useAuth();
   const enabled = useBrowserNotifyPref();
   const router = useRouter();
   const t = useTranslations("Settings.browserNotifications.labels");
 
-  // Translated labels, read inside the async Realtime callback. Kept in
-  // a ref (assigned in an effect, not during render) so a locale change
-  // doesn't tear down and re-open the channel.
   const labelsRef = useRef<NotificationLabels>(DEFAULT_NOTIFICATION_LABELS);
   useEffect(() => {
     labelsRef.current = {
@@ -69,21 +50,19 @@ export function useBrowserNotifications(): void {
     };
   });
 
-  // Message ids already handled, for replay dedupe. Survives re-renders,
-  // pruned by shouldNotifyForMessage.
   const seenRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !accountId) return;
     if (getNotificationPermission() === "unsupported") return;
 
-    const supabase = createClient();
+    const client = createClient();
+    const db = getFirebaseDb();
     let cancelled = false;
+    let initialized = false;
 
     const notify = async (msg: Message) => {
-      // One small select to put the contact's name in the title. A
-      // failure here just means the generic fallback title.
-      const { data } = await supabase
+      const { data } = await client
         .from("conversations")
         .select("contact:contacts(name, wa_username, phone)")
         .eq("id", msg.conversation_id)
@@ -102,8 +81,6 @@ export function useBrowserNotifications(): void {
       try {
         const notification = new Notification(title, {
           body,
-          // One alert per conversation: a second message from the same
-          // customer replaces the first instead of stacking.
           tag: msg.conversation_id,
           icon: "/icon",
         });
@@ -113,22 +90,25 @@ export function useBrowserNotifications(): void {
           notification.close();
         };
       } catch (err) {
-        // Some browsers throw from the constructor (e.g. Android Chrome
-        // requires a service worker). Non-fatal.
         console.error("[useBrowserNotifications] failed to show:", err);
       }
     };
 
-    const channel = supabase
-      .channel("browser-notifications")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "messages" },
-        (payload) => {
-          // Re-check every time: the user can revoke permission in the
-          // browser without the preference flipping.
-          if (getNotificationPermission() !== "granted") return;
-          const msg = payload.new as Message;
+    const q = query(
+      collection(db, "messages"),
+      where("account_id", "==", accountId),
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!initialized) {
+          initialized = true;
+          return;
+        }
+        if (getNotificationPermission() !== "granted") return;
+        for (const change of snapshot.docChanges()) {
+          if (change.type !== "added") continue;
+          const msg = { id: change.doc.id, ...change.doc.data() } as Message;
           const shouldNotify = shouldNotifyForMessage(msg, {
             documentVisible: document.visibilityState === "visible",
             viewingConversationId: viewedConversationFromLocation(
@@ -137,15 +117,19 @@ export function useBrowserNotifications(): void {
             ),
             seen: seenRef.current,
           });
-          if (!shouldNotify) return;
-          void notify(msg);
-        },
-      )
-      .subscribe();
+          if (shouldNotify) {
+            void notify(msg);
+          }
+        }
+      },
+      () => {
+        // Ignore permission errors cleanly when client rules are pending
+      },
+    );
 
     return () => {
       cancelled = true;
-      supabase.removeChannel(channel);
+      unsub();
     };
-  }, [enabled, router]);
+  }, [enabled, accountId, router]);
 }

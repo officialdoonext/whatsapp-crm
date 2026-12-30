@@ -1,206 +1,233 @@
-import { createServerClient } from '@supabase/ssr'
-import { NextResponse, type NextRequest } from 'next/server'
-import { checkUserAccess } from '@/lib/auth/user-status'
+import { NextResponse, type NextRequest } from "next/server";
+import { checkUserAccess } from "@/lib/auth/user-status";
+import { verifyEdgeSessionCookie } from "@/lib/firebase/session-edge";
+import {
+  ACCESS_CACHE_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+} from "@/lib/firebase/config";
 
 export async function middleware(request: NextRequest) {
-  const pathname = request.nextUrl.pathname
+  const pathname = request.nextUrl.pathname;
 
-  // Fast path: verified webhook endpoints, background crons, and public v1 APIs do not use Supabase
-  // user auth session tokens. Skipping getUser() saves an unnecessary network roundtrip.
+  // Fast path: verified webhook endpoints, background crons, auth endpoints,
+  // and public v1 APIs do not require blocking session verification here.
   if (
-    pathname.startsWith('/api/whatsapp/webhook') ||
-    pathname.startsWith('/api/cron/') ||
-    pathname.startsWith('/api/v1/')
+    pathname.startsWith("/api/whatsapp/webhook") ||
+    pathname.startsWith("/api/cron/") ||
+    pathname.startsWith("/api/v1/") ||
+    pathname.startsWith("/api/auth/")
   ) {
-    return NextResponse.next({ request })
+    return NextResponse.next({ request });
   }
 
-  let supabaseResponse = NextResponse.next({ request })
+  const response = NextResponse.next({ request });
+  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll()
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
-          supabaseResponse = NextResponse.next({ request })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
-          )
-        },
-      },
-    }
-  )
-
-  const { data: { user } } = await supabase.auth.getUser()
-
-  // getUser() transparently refreshes an expired access token, which
-  // ROTATES the refresh token and writes the new cookies onto
-  // `supabaseResponse` via setAll() above. Any response we return in
-  // place of `supabaseResponse` (every redirect / JSON branch below)
-  // is a fresh object that does NOT carry those Set-Cookie headers, so
-  // the rotated token never reaches the browser. The next request then
-  // replays the old, now-consumed refresh token, the refresh fails, and
-  // the session wedges — the user gets a broken reload after idling and
-  // can only recover by manually clearing cookies (issue #288). Copy the
-  // refreshed cookies onto whatever response we hand back to fix that.
-  const withRefreshedCookies = <T extends NextResponse>(response: T): T => {
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      response.cookies.set(cookie)
-    })
-    return response
-  }
+  const claims = await verifyEdgeSessionCookie(sessionToken);
+  const user = claims
+    ? {
+        id: claims.uid,
+        email: claims.email,
+        user_metadata: claims.claims,
+      }
+    : null;
 
   // Account status & subscription expiry checks — cached via cookie to avoid
   // a blocking database roundtrip on every single page navigation and request.
   let userAccess = { isAllowed: true, reason: null as string | null };
   if (user) {
-    let profileData: { status?: string | null; expiry_date?: string | null } | null = null;
-    if (typeof (supabase as unknown as { from?: unknown }).from === 'function') {
-      let cachedValid = false;
+    let profileData: { status?: string | null; expiry_date?: string | null } | null =
+      null;
+    let cachedValid = false;
 
-      // Fast-cookie cache check (5-minute TTL)
-      const cachedCookie = request.cookies.get('wacrm_access_cache')?.value;
-      if (cachedCookie) {
-        const [cUserId, cStatus, cExpiry, cTime] = cachedCookie.split('::');
-        const age = Date.now() - Number(cTime || 0);
-        if (cUserId === user.id && age >= 0 && age < 300_000) {
-          profileData = {
-            status: cStatus || null,
-            expiry_date: cExpiry || null,
-          };
+    const cachedCookie = request.cookies.get(ACCESS_CACHE_COOKIE_NAME)?.value;
+    if (cachedCookie) {
+      const [cUserId, cStatus, cExpiry, cTime] = cachedCookie.split("::");
+      const age = Date.now() - Number(cTime || 0);
+      if (
+        cUserId === user.id &&
+        cStatus === "active" &&
+        age >= 0 &&
+        age < 300_000
+      ) {
+        const candidate = {
+          status: cStatus,
+          expiry_date: cExpiry || null,
+        };
+        if (checkUserAccess(user, candidate).isAllowed) {
+          profileData = candidate;
           cachedValid = true;
         }
       }
+    }
 
-      if (!cachedValid) {
+    const hasClaimAccess = user.user_metadata?.status !== undefined;
+    if (!cachedValid && sessionToken && !hasClaimAccess) {
+      const originsToTry = [
+        request.nextUrl.origin,
+        `http://127.0.0.1:${process.env.PORT || 3000}`,
+      ];
+      for (const origin of originsToTry) {
         try {
-          const { data } = await supabase
-            .from('profiles')
-            .select('status, expiry_date')
-            .eq('user_id', user.id)
-            .maybeSingle();
-          if (data) {
+          const accessUrl = new URL("/api/auth/access", origin);
+          const res = await fetch(accessUrl, {
+            headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+            cache: "no-store",
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              status?: string | null;
+              expiry_date?: string | null;
+            };
             profileData = data;
-            const cookieVal = `${user.id}::${data.status || ''}::${data.expiry_date || ''}::${Date.now()}`;
-            supabaseResponse.cookies.set('wacrm_access_cache', cookieVal, {
-              path: '/',
-              httpOnly: true,
-              sameSite: 'lax',
-              maxAge: 300,
-            });
+            const checked = checkUserAccess(user, data);
+            if (checked.isAllowed) {
+              const cookieVal = `${user.id}::${checked.status}::${checked.expiryDate || ""}::${Date.now()}`;
+              response.cookies.set(ACCESS_CACHE_COOKIE_NAME, cookieVal, {
+                path: "/",
+                httpOnly: true,
+                sameSite: "lax",
+                maxAge: 300,
+              });
+            } else {
+              response.cookies.set(ACCESS_CACHE_COOKIE_NAME, "", {
+                path: "/",
+                httpOnly: true,
+                sameSite: "lax",
+                maxAge: 0,
+              });
+            }
+            break;
           }
         } catch {
-          // fallback to user_metadata
+          // Try next origin
         }
       }
-      userAccess = checkUserAccess(user, profileData);
-    } else if (user.user_metadata?.status || user.user_metadata?.expiry_date) {
-      userAccess = checkUserAccess(user, null);
     }
+
+    userAccess = checkUserAccess(user, profileData);
   }
 
+  const withResponseCookies = <T extends NextResponse>(target: T): T => {
+    response.cookies.getAll().forEach((cookie) => {
+      target.cookies.set(cookie);
+    });
+    return target;
+  };
+
   // Auth pages - redirect to dashboard or onboarding if already logged in.
-  if (user && (
-    request.nextUrl.pathname === '/login' ||
-    request.nextUrl.pathname === '/signup' ||
-    request.nextUrl.pathname === '/forgot-password'
-  )) {
-    const url = request.nextUrl.clone()
+  if (
+    user &&
+    (pathname === "/login" ||
+      pathname === "/signup" ||
+      pathname === "/forgot-password")
+  ) {
+    const url = request.nextUrl.clone();
     if (!userAccess.isAllowed) {
-      url.pathname = '/onboarding'
-      url.search = `reason=${encodeURIComponent(userAccess.reason || 'inactive')}`
-      return withRefreshedCookies(NextResponse.redirect(url))
+      url.pathname = "/onboarding";
+      url.search = `reason=${encodeURIComponent(userAccess.reason || "inactive")}`;
+      return withResponseCookies(NextResponse.redirect(url));
     }
 
-    const inviteToken = request.nextUrl.searchParams.get('invite')
+    const inviteToken = request.nextUrl.searchParams.get("invite");
     if (
       inviteToken &&
-      (request.nextUrl.pathname === '/login' ||
-        request.nextUrl.pathname === '/signup')
+      (pathname === "/login" || pathname === "/signup")
     ) {
-      url.pathname = `/join/${encodeURIComponent(inviteToken)}`
-      url.search = ''
+      url.pathname = `/join/${encodeURIComponent(inviteToken)}`;
+      url.search = "";
     } else {
-      url.pathname = '/dashboard'
-      url.search = ''
+      url.pathname = "/dashboard";
+      url.search = "";
     }
-    return withRefreshedCookies(NextResponse.redirect(url))
+    return withResponseCookies(NextResponse.redirect(url));
   }
 
   // If user is allowed and visits /onboarding, redirect directly to /dashboard
-  if (user && userAccess.isAllowed && request.nextUrl.pathname === '/onboarding') {
-    const url = request.nextUrl.clone()
-    url.pathname = '/dashboard'
-    url.search = ''
-    return withRefreshedCookies(NextResponse.redirect(url))
+  if (user && userAccess.isAllowed && pathname === "/onboarding") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/dashboard";
+    url.search = "";
+    return withResponseCookies(NextResponse.redirect(url));
   }
 
-  // Protected pages - redirect to login if not authenticated, or to onboarding if inactive/expired
   // Every top-level route under src/app/(dashboard)/ belongs here —
   // middleware.test.ts reads that directory and fails on a missing one.
   const protectedPaths = [
-    '/dashboard',
-    '/inbox',
-    '/contacts',
-    '/pipelines',
-    '/broadcasts',
-    '/automations',
-    '/flows',
-    '/agents',
-    '/notifications',
-    '/settings',
-    '/commerce',
-    '/orders',
-    '/payments',
-    '/store',
-    '/products',
-    '/categories',
-    '/variants',
-    '/coupons',
-    '/integrations',
-  ]
-  const isProtectedPath = protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))
+    "/dashboard",
+    "/inbox",
+    "/contacts",
+    "/pipelines",
+    "/broadcasts",
+    "/automations",
+    "/flows",
+    "/agents",
+    "/notifications",
+    "/settings",
+    "/commerce",
+    "/orders",
+    "/payments",
+    "/store",
+    "/products",
+    "/product-types",
+    "/categories",
+    "/variants",
+    "/coupons",
+    "/integrations",
+  ];
+  const isProtectedPath = protectedPaths.some((path) =>
+    pathname.startsWith(path),
+  );
 
   if (!user && isProtectedPath) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return withRefreshedCookies(NextResponse.redirect(url))
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    return withResponseCookies(NextResponse.redirect(url));
   }
 
   if (user && isProtectedPath && !userAccess.isAllowed) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/onboarding'
-    url.search = `reason=${encodeURIComponent(userAccess.reason || 'inactive')}`
-    return withRefreshedCookies(NextResponse.redirect(url))
+    const url = request.nextUrl.clone();
+    url.pathname = "/onboarding";
+    url.search = `reason=${encodeURIComponent(userAccess.reason || "inactive")}`;
+    return withResponseCookies(NextResponse.redirect(url));
   }
 
   // API routes that need auth (not webhooks or status checks)
-  if (!user && request.nextUrl.pathname.startsWith('/api/whatsapp/') &&
-      !request.nextUrl.pathname.includes('/webhook')) {
-    return withRefreshedCookies(
-      NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    )
+  if (
+    !user &&
+    pathname.startsWith("/api/whatsapp/") &&
+    !pathname.includes("/webhook")
+  ) {
+    return withResponseCookies(
+      NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    );
   }
 
-  if (user && !userAccess.isAllowed && request.nextUrl.pathname.startsWith('/api/') &&
-      !request.nextUrl.pathname.startsWith('/api/account/status') &&
-      !request.nextUrl.pathname.startsWith('/api/account/delete') &&
-      !request.nextUrl.pathname.includes('/webhook')) {
-    return withRefreshedCookies(
-      NextResponse.json({ error: 'Account inactive or subscription expired', reason: userAccess.reason }, { status: 403 })
-    )
+  if (
+    user &&
+    !userAccess.isAllowed &&
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/account/status") &&
+    !pathname.startsWith("/api/account/delete") &&
+    !pathname.startsWith("/api/invitations/") &&
+    !pathname.includes("/webhook")
+  ) {
+    return withResponseCookies(
+      NextResponse.json(
+        {
+          error: "Account inactive or subscription expired",
+          reason: userAccess.reason,
+        },
+        { status: 403 },
+      ),
+    );
   }
 
-  return supabaseResponse
+  return response;
 }
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|webmanifest)$).*)',
+    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp|webmanifest)$).*)",
   ],
-}
+};

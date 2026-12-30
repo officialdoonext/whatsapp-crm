@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { getFirebaseDb } from "@/lib/firebase/client";
+import { useAuth } from "@/hooks/use-auth";
 import type { Message, Conversation } from "@/types";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 
 interface RealtimeEvent<T> {
   eventType: "INSERT" | "UPDATE" | "DELETE";
@@ -24,14 +25,10 @@ export function useRealtime({
   onConversationEvent,
   enabled = true,
 }: UseRealtimeOptions) {
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const { accountId } = useAuth();
   const [isConnected, setIsConnected] = useState(false);
+  const unsubRef = useRef<(() => void) | null>(null);
 
-  // Store latest callbacks in refs to avoid re-subscribing when the
-  // parent re-renders with fresh closures. Assigned inside an effect
-  // so the mutation doesn't happen during render (React 19's refs
-  // rule) — subscribers only read `.current` inside async Realtime
-  // callbacks, which always run after the render that updates it.
   const onMessageRef = useRef(onMessageEvent);
   const onConversationRef = useRef(onConversationEvent);
   useEffect(() => {
@@ -40,55 +37,110 @@ export function useRealtime({
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !accountId) {
+      return;
+    }
 
-    const supabase = createClient();
+    const db = getFirebaseDb();
+    let msgsInitialized = false;
+    let convsInitialized = false;
 
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
-        (payload) => {
-          onMessageRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
-            new: payload.new as Message,
-            old: payload.old as Partial<Message>,
-          });
+    const msgQuery = query(
+      collection(db, "messages"),
+      where("account_id", "==", accountId),
+    );
+    const convQuery = query(
+      collection(db, "conversations"),
+      where("account_id", "==", accountId),
+    );
+
+    const unsubMsgs = onSnapshot(
+      msgQuery,
+      (snapshot) => {
+        setIsConnected(true);
+        if (!msgsInitialized) {
+          msgsInitialized = true;
+          return;
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          onConversationRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Conversation>["eventType"],
-            new: payload.new as Conversation,
-            old: payload.old as Partial<Conversation>,
-          });
+        for (const change of snapshot.docChanges()) {
+          const data = { id: change.doc.id, ...change.doc.data() } as Message;
+          if (change.type === "added") {
+            onMessageRef.current?.({ eventType: "INSERT", new: data, old: {} });
+          } else if (change.type === "modified") {
+            onMessageRef.current?.({ eventType: "UPDATE", new: data, old: {} });
+          } else if (change.type === "removed") {
+            onMessageRef.current?.({
+              eventType: "DELETE",
+              new: data,
+              old: { id: change.doc.id },
+            });
+          }
         }
-      )
-      .subscribe((status) => {
-        setIsConnected(status === "SUBSCRIBED");
-      });
+      },
+      () => {
+        setIsConnected(false);
+      },
+    );
 
-    channelRef.current = channel;
+    const unsubConvs = onSnapshot(
+      convQuery,
+      (snapshot) => {
+        setIsConnected(true);
+        if (!convsInitialized) {
+          convsInitialized = true;
+          return;
+        }
+        for (const change of snapshot.docChanges()) {
+          const data = {
+            id: change.doc.id,
+            ...change.doc.data(),
+          } as Conversation;
+          if (change.type === "added") {
+            onConversationRef.current?.({
+              eventType: "INSERT",
+              new: data,
+              old: {},
+            });
+          } else if (change.type === "modified") {
+            onConversationRef.current?.({
+              eventType: "UPDATE",
+              new: data,
+              old: {},
+            });
+          } else if (change.type === "removed") {
+            onConversationRef.current?.({
+              eventType: "DELETE",
+              new: data,
+              old: { id: change.doc.id },
+            });
+          }
+        }
+      },
+      () => {
+        setIsConnected(false);
+      },
+    );
+
+    const teardown = () => {
+      unsubMsgs();
+      unsubConvs();
+    };
+    unsubRef.current = teardown;
 
     return () => {
-      supabase.removeChannel(channel);
-      channelRef.current = null;
+      teardown();
+      unsubRef.current = null;
       setIsConnected(false);
     };
-  }, [channelName, enabled]);
+  }, [channelName, enabled, accountId]);
 
   const unsubscribe = useCallback(() => {
-    if (channelRef.current) {
-      const supabase = createClient();
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
+    if (unsubRef.current) {
+      unsubRef.current();
+      unsubRef.current = null;
       setIsConnected(false);
     }
   }, []);
 
-  return { isConnected, unsubscribe };
+  return { isConnected: enabled && !!accountId && isConnected, unsubscribe };
 }

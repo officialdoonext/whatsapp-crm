@@ -26,9 +26,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
-
-import { createClient } from "@/lib/supabase/server";
+import { createClient, type AppDbClient } from "@/lib/firebase/server-client";
 import { hasMinRole, isAccountRole, type AccountRole } from "./roles";
 import { checkUserAccess } from "./user-status";
 import { getT } from "@/lib/i18n/translate";
@@ -83,9 +81,9 @@ export function toErrorResponse(err: unknown): NextResponse {
 // ------------------------------------------------------------
 
 export interface AccountContext {
-  /** Supabase SSR client, RLS scoped to the calling user. */
-  supabase: SupabaseClient;
-  /** `auth.uid()` for the caller. Always defined when this resolves. */
+  /** Firebase server client scoped to the caller session. */
+  supabase: AppDbClient;
+  /** Firebase Auth UID for the caller. Always defined when this resolves. */
   userId: string;
   /** Caller's account_id from their profile row. */
   accountId: string;
@@ -211,7 +209,7 @@ export async function getCurrentAccount(opts?: { bypassCache?: boolean }): Promi
     throw new ForbiddenError(t("notLinked"));
   }
 
-  if (!isTest) {
+  if (!isTest && access.isAllowed) {
     accountContextCache.set(user.id, {
       userId: user.id,
       accountId: data.account_id,
@@ -221,6 +219,8 @@ export async function getCurrentAccount(opts?: { bypassCache?: boolean }): Promi
       expiryDate: (data as unknown as { expiry_date?: string })?.expiry_date,
       cachedAt: Date.now(),
     });
+  } else {
+    accountContextCache.delete(user.id);
   }
 
   return {

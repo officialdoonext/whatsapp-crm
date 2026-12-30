@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client'
 
 /**
  * Re-open a closed conversation because the customer wrote again

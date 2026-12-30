@@ -10,8 +10,10 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { createClient } from "@/lib/supabase/client";
-import type { User } from "@supabase/supabase-js";
+import {
+  createBrowserFirebaseClient as createClient,
+  type BrowserAuthUser as User,
+} from "@/lib/firebase/browser-client";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import {
   canEditSettings as canEditSettingsFor,

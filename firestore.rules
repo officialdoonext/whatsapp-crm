@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function callerAccountId() {
+      return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.account_id;
+    }
+
+    function belongsToCallerAccount() {
+      return isSignedIn()
+        && resource != null
+        && resource.data.account_id == callerAccountId();
+    }
+
+    // Profiles: readable by same account members or owner; editable directly only by self for safe fields
+    match /profiles/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || resource.data.account_id == callerAccountId());
+      allow write: if false;
+    }
+
+    // Live realtime listeners used by the dashboard hooks (read-only from client; writes go through Next.js API/Admin)
+    match /messages/{docId} {
+      allow read: if belongsToCallerAccount();
+      allow write: if false;
+    }
+
+    match /conversations/{docId} {
+      allow read: if belongsToCallerAccount();
+      allow write: if false;
+    }
+
+    match /member_presence/{docId} {
+      allow read: if belongsToCallerAccount();
+      allow write: if false;
+    }
+
+    match /notifications/{docId} {
+      allow read: if belongsToCallerAccount();
+      allow write: if false;
+    }
+
+    // Deny all other direct client access; all CRM mutations and queries go through verified server routes & Firebase Admin
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
-import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { createAdminClient } from "@/lib/firebase/server-client";
+import { cascadeDeleteAccount } from "@/lib/firebase/rpc";
+import { clearSessionCookiesOnResponse } from "@/lib/firebase/session";
 import { verifyDeletionCode } from "@/lib/auth/deletion-store";
 
 export async function POST(req: Request) {
@@ -41,36 +43,24 @@ export async function POST(req: Request) {
       );
     }
 
-    const admin = supabaseAdmin();
+    const admin = createAdminClient();
 
-    // 1. Delete all account data by deleting the accounts row.
-    // Every entity cascades on account_id delete (017_account_sharing.sql):
-    // contacts, conversations, messages, broadcasts, automations, flows, whatsapp_config,
-    // templates, pipelines, deals, tags, custom fields, webhooks, ai configs, etc.
-    const { error: deleteAccountError } = await admin
-      .from("accounts")
-      .delete()
-      .eq("id", accountId);
+    // 1. Delete all Firestore data belonging to this account cleanly.
+    await cascadeDeleteAccount(accountId);
 
-    if (deleteAccountError) {
-      console.error("[account/delete/confirm] Account cascade delete error:", deleteAccountError);
-      return NextResponse.json(
-        { error: "Failed to delete account data. Please contact support." },
-        { status: 500 }
-      );
-    }
-
-    // 2. Delete the user from auth.users (also removes profile)
+    // 2. Delete the user from Firebase Auth
     try {
       await admin.auth.admin.deleteUser(userId);
     } catch (userDeleteError) {
       console.warn("[account/delete/confirm] auth.admin.deleteUser warning:", userDeleteError);
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       message: "Account and all associated data have been permanently deleted.",
     });
+    clearSessionCookiesOnResponse(res);
+    return res;
   } catch (err) {
     return toErrorResponse(err);
   }

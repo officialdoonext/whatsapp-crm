@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client'
 import {
   ForbiddenError,
   UnauthorizedError,

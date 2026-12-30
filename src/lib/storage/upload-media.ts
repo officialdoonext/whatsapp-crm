@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/client";
+import { createBrowserFirebaseClient as createClient } from "@/lib/firebase/browser-client";
 import { getT } from "@/lib/i18n/translate";
 
 const t = getT("LibErrors");

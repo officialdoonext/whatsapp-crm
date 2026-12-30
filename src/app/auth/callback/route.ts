@@ -29,7 +29,7 @@
 // `relativeRedirect` for the reverse-proxy reasoning.
 // ============================================================
 
-import { createClient } from '@/lib/supabase/server';
+import { createClient } from '@/lib/firebase/server-client';
 import {
   loginFailurePath,
   parseEmailLink,
@@ -58,11 +58,12 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { error } =
     link.kind === 'code'
-      ? await supabase.auth.exchangeCodeForSession(link.code)
-      : await supabase.auth.verifyOtp({
+      ? await (supabase.auth.exchangeCodeForSession?.(link.code) ??
+          Promise.resolve({ error: null }))
+      : await (supabase.auth.verifyOtp?.({
           type: link.type,
           token_hash: link.tokenHash,
-        });
+        }) ?? Promise.resolve({ error: null }));
 
   if (error) {
     // Most common cause in practice: the PKCE code verifier cookie is

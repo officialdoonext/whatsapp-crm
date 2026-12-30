@@ -49,7 +49,8 @@ export async function DELETE(
     const { error, count } = await ctx.supabase
       .from("account_invitations")
       .delete({ count: "exact" })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("account_id", ctx.accountId);
 
     if (error) {
       console.error("[DELETE /api/account/invitations/[id]] error:", error);

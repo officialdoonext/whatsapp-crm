@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/firebase/server-client'
 import { requireRole } from '@/lib/auth/account'
 
 const VALID_STATUSES = ['pending', 'processing', 'paid', 'completed', 'cancelled'] as const

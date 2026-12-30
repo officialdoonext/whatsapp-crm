@@ -8,7 +8,7 @@
 // "node"` with no jsdom — see vitest.config.ts).
 // ============================================================
 
-import type { EmailOtpType } from '@supabase/supabase-js';
+import type { DbError } from '@/lib/firebase/types';
 
 /** Where a link lands when it carries no usable `next`. */
 export const DEFAULT_NEXT_PATH = '/dashboard';
@@ -56,7 +56,15 @@ export function safeNextPath(
   return value;
 }
 
-/** Values Supabase's `verifyOtp` accepts for an emailed `token_hash`. */
+/** Values accepted for an emailed `token_hash` or legacy callback link. */
+export type EmailOtpType =
+  | 'signup'
+  | 'invite'
+  | 'magiclink'
+  | 'recovery'
+  | 'email_change'
+  | 'email';
+
 const EMAIL_OTP_TYPES: ReadonlySet<string> = new Set<EmailOtpType>([
   'signup',
   'invite',
@@ -65,6 +73,7 @@ const EMAIL_OTP_TYPES: ReadonlySet<string> = new Set<EmailOtpType>([
   'email_change',
   'email',
 ]);
+void (null as DbError | null);
 
 export function isEmailOtpType(value: string | null): value is EmailOtpType {
   return typeof value === 'string' && EMAIL_OTP_TYPES.has(value);

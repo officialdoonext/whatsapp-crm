@@ -2,7 +2,7 @@
 // Secure In-Memory WhatsApp Config & Credentials Cache
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
 
 export interface DecryptedWhatsAppConfig {

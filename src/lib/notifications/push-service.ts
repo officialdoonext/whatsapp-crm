@@ -8,7 +8,7 @@
 // ============================================================
 
 import crypto from 'crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 
 export interface FirebaseServiceAccountCredentials {
   project_id: string;
