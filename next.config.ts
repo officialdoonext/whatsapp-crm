@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
@@ -69,15 +70,24 @@ const APP_LOCALE = ["en", "pt", "es", "ko"].includes(process.env.NEXT_PUBLIC_APP
   : "en";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["firebase-admin"],
   turbopack: {
     resolveAlias: {
       "@app-messages": `./messages/${APP_LOCALE}.json`,
     },
   },
+  webpack(config) {
+    config.resolve = config.resolve || {};
+    config.resolve.alias = {
+      ...(config.resolve.alias || {}),
+      "@app-messages": path.resolve(process.cwd(), `messages/${APP_LOCALE}.json`),
+    };
+    return config;
+  },
   // Emit a self-contained server bundle (.next/standalone) so the
   // Docker image can run without node_modules or the Next CLI.
-  // Harmless outside Docker: `next start` keeps working as before.
-  output: "standalone",
+  // Omit on Vercel so native serverless tracing packages dependencies directly.
+  ...(process.env.VERCEL ? {} : { output: "standalone" }),
 
   /**
    * Cross-origin dev access (Next.js 16).

@@ -43,6 +43,7 @@ export interface JoinSpec {
   alias: string;
   table: string;
   columns: string[] | null;
+  joins?: JoinSpec[];
   fkHint?: string;
 }
 
@@ -175,11 +176,16 @@ export function parseSelect(
         target = target.slice(0, bangIdx).trim();
       }
       // Strip `.inner` suffix if someone wrote `!inner`
-      const innerCols =
-        inner === "*"
-          ? null
-          : splitTopLevelCommas(inner).filter((c) => !c.includes("("));
-      joins.push({ alias, table: target, columns: innerCols, fkHint });
+      const nested = inner === "*" ? null : parseSelect(inner);
+      const innerCols = nested ? nested.columns : null;
+      const innerJoins = nested ? nested.joins : [];
+      joins.push({
+        alias,
+        table: target,
+        columns: innerCols,
+        joins: innerJoins,
+        fkHint,
+      });
     } else {
       columns.push(token);
     }
@@ -464,6 +470,7 @@ const HAS_MANY_FK: Record<string, Record<string, string>> = {
   commerce_products: { commerce_variants: "product_id" },
   flow_runs: { flow_run_events: "flow_run_id" },
   messages: { message_reactions: "message_id" },
+  contacts: { contact_tags: "contact_id" },
 };
 
 async function fetchByIds(
@@ -497,11 +504,15 @@ async function hydrateJoins(
 
   await Promise.all(
     joins.map(async (join) => {
+      const nestedJoins = join.joins ?? [];
+      const nestedAliases = nestedJoins.map((j) => j.alias);
+
       // Check one-to-many first
       const childFk = HAS_MANY_FK[baseTable]?.[join.table];
       if (childFk) {
         const parentIds = rows.map((r) => String(r.id)).filter(Boolean);
         const byParent = new Map<string, Record<string, unknown>[]>();
+        const allChildren: Record<string, unknown>[] = [];
         for (let i = 0; i < parentIds.length; i += 30) {
           const chunk = parentIds.slice(i, i + 30);
           const snap = await db
@@ -512,14 +523,19 @@ async function hydrateJoins(
             const norm = normalizeDocData(d.id, d.data());
             const pid = String(norm[childFk] ?? "");
             const arr = byParent.get(pid) ?? [];
-            arr.push(
-              join.columns ? projectColumns(norm, join.columns, []) : norm,
-            );
+            arr.push(norm);
             byParent.set(pid, arr);
+            allChildren.push(norm);
           }
         }
+        if (nestedJoins.length > 0 && allChildren.length > 0) {
+          await hydrateJoins(join.table, allChildren, nestedJoins);
+        }
         for (const r of rows) {
-          r[join.alias] = byParent.get(String(r.id)) ?? [];
+          const rawChildren = byParent.get(String(r.id)) ?? [];
+          r[join.alias] = join.columns
+            ? rawChildren.map((c) => projectColumns(c, join.columns, nestedAliases))
+            : rawChildren;
         }
         return;
       }
@@ -539,13 +555,18 @@ async function hydrateJoins(
         .map((r) => r[fkCol])
         .filter((v): v is string => typeof v === "string" && v.length > 0);
       const map = await fetchByIds(join.table, ids);
+      if (nestedJoins.length > 0 && map.size > 0) {
+        await hydrateJoins(join.table, Array.from(map.values()), nestedJoins);
+      }
       for (const r of rows) {
         const fkVal = r[fkCol];
         const target = typeof fkVal === "string" ? map.get(fkVal) ?? null : null;
         r[join.alias] =
           target && join.columns
-            ? projectColumns(target, join.columns, [])
-            : target;
+            ? projectColumns(target, join.columns, nestedAliases)
+            : target
+              ? { ...target }
+              : null;
       }
     }),
   );

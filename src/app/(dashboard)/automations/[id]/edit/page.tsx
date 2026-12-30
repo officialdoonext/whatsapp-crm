@@ -17,7 +17,7 @@ import type { AutomationTriggerType } from "@/types"
 export default function EditAutomationPage({
   params,
 }: {
-  params?: Promise<{ id: string }> | { id: string }
+  params?: Promise<{ id: string }>
 }) {
   const routeParams = useParams<{ id: string }>()
   const router = useRouter()

@@ -1,36 +1,10 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { computeStoreStatus } from '@/lib/commerce/store-status';
-
-// In-Memory TTL Cache to avoid repeated Supabase queries and reduce egress + log ingestion
-interface CacheEntry {
-  data: any;
-  expiresAt: number;
-}
-const storeCache = new Map<string, CacheEntry>();
-const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
-
-// Clean up expired entries periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of storeCache.entries()) {
-    if (now > entry.expiresAt) {
-      storeCache.delete(key);
-    }
-  }
-}, 5 * 60 * 1000).unref?.();
-
-export function invalidateStoreCache(storeId?: string) {
-  if (!storeId) {
-    storeCache.clear();
-    return;
-  }
-  for (const key of Array.from(storeCache.keys())) {
-    if (key.startsWith(`${storeId}:`)) {
-      storeCache.delete(key);
-    }
-  }
-}
+import {
+  storeCache,
+  STORE_CACHE_TTL_MS,
+} from '@/lib/commerce/store-cache';
 
 export async function GET(
   request: Request,
@@ -217,7 +191,7 @@ export async function GET(
     // Store in-memory cache for 60 seconds
     storeCache.set(cacheKey, {
       data: payload,
-      expiresAt: Date.now() + CACHE_TTL_MS,
+      expiresAt: Date.now() + STORE_CACHE_TTL_MS,
     });
 
     const response = NextResponse.json(payload);

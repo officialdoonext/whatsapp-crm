@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/account';
 import { computeStoreStatus } from '@/lib/commerce/store-status';
-import { invalidateStoreCache } from '@/app/api/user/store/[storeId]/route';
+import { invalidateStoreCache } from '@/lib/commerce/store-cache';
 
 export async function GET() {
   try {
