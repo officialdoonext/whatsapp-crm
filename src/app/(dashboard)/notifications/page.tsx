@@ -5,9 +5,18 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/firebase/browser-client";
 import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
-import { Bell, CheckCheck, Loader2, UserPlus } from "lucide-react";
+import { Bell, CheckCheck, Loader2, UserPlus, ArrowRight } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
@@ -188,9 +197,9 @@ export default function NotificationsPage() {
       </div>
 
       {notifications.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <Bell className="h-6 w-6 text-primary" />
+        <div className="flex h-48 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+            <Bell className="h-5 w-5 text-primary" />
           </div>
           <p className="mt-3 text-sm font-medium text-foreground">
             {t("emptyTitle")}
@@ -200,69 +209,91 @@ export default function NotificationsPage() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-2">
-          {notifications.map((n) => {
-            const Icon = TYPE_ICON[n.type] ?? Bell;
-            const isUnread = !n.read_at;
-            return (
-              <li key={n.id}>
-                <button
-                  type="button"
-                  onClick={() => handleClick(n)}
-                  className={cn(
-                    "flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors",
-                    isUnread
-                      ? "border-primary/30 bg-primary/5 hover:border-primary/50"
-                      : "border-border bg-card hover:border-border/70",
-                  )}
-                >
-                  <div
+        <StudioTableShell
+          pagination={{
+            page: 1,
+            totalPages: 1,
+            totalItems: notifications.length,
+            itemLabel: notifications.length === 1 ? "notification" : "notifications",
+            onPrev: () => {},
+            onNext: () => {},
+            disabled: true,
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">State</TableHead>
+                <TableHead>Title</TableHead>
+                <TableHead className="hidden md:table-cell">Message</TableHead>
+                <TableHead className="text-right">Time</TableHead>
+                <TableHead className="w-14 text-right">Open</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {notifications.map((n) => {
+                const Icon = TYPE_ICON[n.type] ?? Bell;
+                const isUnread = !n.read_at;
+                return (
+                  <TableRow
+                    key={n.id}
                     className={cn(
-                      "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg",
-                      isUnread ? "bg-primary/15" : "bg-muted",
+                      "cursor-pointer",
+                      isUnread && "bg-primary/5 hover:bg-primary/10",
                     )}
-                    aria-hidden
+                    onClick={() => handleClick(n)}
                   >
-                    <Icon
-                      className={cn(
-                        "h-5 w-5",
-                        isUnread ? "text-primary" : "text-muted-foreground",
-                      )}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "truncate text-sm font-semibold",
-                          isUnread ? "text-foreground" : "text-muted-foreground",
+                    <TableCell>
+                      <div className="flex items-center justify-center">
+                        {isUnread ? (
+                          <span
+                            aria-label={t("unread")}
+                            className="h-2 w-2 rounded-full bg-primary"
+                          />
+                        ) : (
+                          <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
                         )}
-                      >
-                        {n.title}
-                      </span>
-                      {isUnread && (
-                        <span
-                          aria-label={t("unread")}
-                          className="h-2 w-2 flex-shrink-0 rounded-full bg-primary"
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Icon
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isUnread ? "text-primary" : "text-muted-foreground",
+                          )}
                         />
-                      )}
-                    </div>
-                    {n.body && (
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {n.body}
-                      </p>
-                    )}
-                    <p className="mt-1 text-[11px] text-muted-foreground/70">
+                        <span
+                          className={cn(
+                            "truncate text-[13px]",
+                            isUnread
+                              ? "font-semibold text-foreground"
+                              : "font-medium text-muted-foreground",
+                          )}
+                        >
+                          {n.title}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden max-w-[340px] truncate text-xs text-muted-foreground md:table-cell">
+                      {n.body || "—"}
+                    </TableCell>
+                    <TableCell className="text-right text-xs text-muted-foreground">
                       {formatDistanceToNow(new Date(n.created_at), {
                         addSuffix: true,
                       })}
-                    </p>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="icon-xs">
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
     </div>
   );

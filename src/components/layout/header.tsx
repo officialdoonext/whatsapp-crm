@@ -17,6 +17,8 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Search,
   Settings as SettingsIcon,
@@ -43,9 +45,15 @@ import { useTranslations } from "next-intl";
 
 interface HeaderProps {
   onOpenSidebar?: () => void;
+  sidebarCollapsed?: boolean;
+  onToggleSidebarCollapse?: () => void;
 }
 
-export function Header({ onOpenSidebar }: HeaderProps) {
+export function Header({
+  onOpenSidebar,
+  sidebarCollapsed = false,
+  onToggleSidebarCollapse,
+}: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, account, accountRole, signOut } = useAuth();
@@ -65,17 +73,34 @@ export function Header({ onOpenSidebar }: HeaderProps) {
   return (
     <>
       <header className="sticky top-0 z-40 flex h-12 w-full shrink-0 items-center justify-between border-b border-border/70 bg-background/80 backdrop-blur-md px-3 sm:px-4 text-sm transition-colors">
-        {/* Left Section: Logo + Breadcrumbs + Org Selector */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
+        {/* Left Section: Logo + Collapse Toggle + Org Selector */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Mobile menu trigger */}
           <button
             type="button"
             onClick={onOpenSidebar}
             aria-label={t("openMenu")}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden transition-colors"
           >
             <Menu className="h-4 w-4" />
           </button>
+
+          {/* Desktop sidebar collapse/expand button */}
+          {onToggleSidebarCollapse && (
+            <button
+              type="button"
+              onClick={onToggleSidebarCollapse}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="size-3.5" />
+              ) : (
+                <PanelLeftClose className="size-3.5" />
+              )}
+            </button>
+          )}
 
           {/* Brand Logo */}
           <Link

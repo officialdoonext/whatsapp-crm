@@ -42,6 +42,15 @@ import {
 import { toast } from "sonner";
 import { compressImageTo80KB } from "@/lib/media/compress-image";
 import { BulkUploadModal } from "@/components/commerce/bulk-upload-modal";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { CommerceVariant, ProductVariantItem, NutritionRow, TaxConfig, StoreProduct, CommerceProductType } from "@/types";
 
 const PAGE_SIZE = 24;
@@ -636,200 +645,146 @@ export default function ProductsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {products.map((p) => {
-            const hasDiscount = p.list_price > p.sale_price && p.sale_price > 0;
-            const primaryImg = p.images?.[0] || p.image_url;
-            const variantsCount =
-              p.variants_config?.length ||
-              (Array.isArray(p.metadata?.variants) ? p.metadata.variants.length : 0);
+        <StudioTableShell
+          pagination={
+            total > 0
+              ? {
+                  page,
+                  totalPages,
+                  totalItems: total,
+                  itemLabel: total === 1 ? "product" : "products",
+                  onPrev: () => setPage((p) => Math.max(p - 1, 1)),
+                  onNext: () => setPage((p) => Math.min(p + 1, totalPages)),
+                  disabled: loading,
+                }
+              : undefined
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
+                <TableHead>Short Code</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead className="hidden md:table-cell">Category</TableHead>
+                <TableHead className="text-right">Price</TableHead>
+                <TableHead className="text-right hidden sm:table-cell">Variants</TableHead>
+                <TableHead className="w-28 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {products.map((p) => {
+                const hasDiscount = p.list_price > p.sale_price && p.sale_price > 0;
+                const primaryImg = p.images?.[0] || p.image_url;
+                const variantsCount =
+                  p.variants_config?.length ||
+                  (Array.isArray(p.metadata?.variants) ? p.metadata.variants.length : 0);
+                const pType = (p.product_type || p.food_type || "").toLowerCase();
 
-            return (
-              <Card
-                key={p.id}
-                className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/40 hover:shadow-md"
-              >
-                {/* Product Image Header */}
-                <div
-                  onClick={() => handleOpenView(p)}
-                  className="relative aspect-4/3 w-full overflow-hidden bg-muted/40 cursor-pointer"
-                >
-                  {primaryImg ? (
-                    <img
-                      src={primaryImg}
-                      alt={p.name}
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="flex size-full flex-col items-center justify-center gap-1 text-muted-foreground">
-                      <Layers className="size-8 stroke-[1.5]" />
-                      <span className="text-[10px] font-medium">No image</span>
-                    </div>
-                  )}
-
-                  {/* Product Type Badge */}
-                  <div className="absolute left-2.5 top-2.5">
-                    {(() => {
-                      const t = (p.product_type || p.food_type || "").toLowerCase();
-                      if (t === "veg") {
-                        return (
-                          <span className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-card/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 shadow-xs backdrop-blur-xs">
-                            <span className="size-2 rounded-full bg-emerald-500" />
-                            VEG
-                          </span>
-                        );
-                      }
-                      if (t === "non-veg") {
-                        return (
-                          <span className="flex items-center gap-1 rounded-md border border-rose-500/40 bg-card/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 shadow-xs backdrop-blur-xs">
-                            <span className="size-2 rounded-full bg-rose-500" />
-                            NON-VEG
-                          </span>
-                        );
-                      }
-                      if (p.product_type || p.food_type) {
-                        return (
-                          <span className="flex items-center gap-1 rounded-md border border-border bg-card/90 px-1.5 py-0.5 text-[10px] font-semibold text-foreground shadow-xs backdrop-blur-xs">
-                            <Tag className="size-2.5 text-primary" />
-                            {p.product_type || p.food_type}
-                          </span>
-                        );
-                      }
-                      return null;
-                    })()}
-                  </div>
-
-                  {/* Quick Card Action Buttons */}
-                  <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenView(p);
-                      }}
-                      className="size-7 rounded-lg bg-card/90 text-muted-foreground shadow-xs backdrop-blur-xs transition-all hover:bg-primary hover:text-white"
-                      title="View product details"
-                    >
-                      <Eye className="size-3.5" />
-                    </Button>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartEdit(p);
-                      }}
-                      className="size-7 rounded-lg bg-card/90 text-muted-foreground shadow-xs backdrop-blur-xs transition-all hover:bg-primary hover:text-white"
-                      title="Edit product"
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteId(p.id);
-                      }}
-                      className="size-7 rounded-lg bg-card/90 text-muted-foreground shadow-xs backdrop-blur-xs transition-all hover:bg-destructive hover:text-white"
-                      title="Delete product"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Details */}
-                <CardContent className="space-y-3 p-3.5">
-                  <div>
-                    <div className="flex items-center justify-between gap-1">
-                      <h3
-                        onClick={() => handleOpenView(p)}
-                        className="truncate font-semibold text-foreground text-sm cursor-pointer hover:text-primary transition-colors"
-                        title={p.name}
-                      >
-                        {p.name}
-                      </h3>
-                      {p.short_code && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {p.short_code}
-                        </span>
+                return (
+                  <TableRow
+                    key={p.id}
+                    className="cursor-pointer"
+                    onClick={() => handleOpenView(p)}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-2.5 max-w-[260px]">
+                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
+                          {primaryImg ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img src={primaryImg} alt={p.name} className="size-full object-cover" />
+                          ) : (
+                            <div className="flex size-full items-center justify-center text-muted-foreground">
+                              <Layers className="size-4" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-foreground">{p.name}</div>
+                          {p.description && (
+                            <div className="truncate text-[11px] text-muted-foreground">
+                              {p.description}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">
+                      {p.short_code || "—"}
+                    </TableCell>
+                    <TableCell>
+                      {pType === "veg" ? (
+                        <Badge variant="outline" className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-600">
+                          <span className="size-1.5 rounded-full bg-emerald-500" />
+                          VEG
+                        </Badge>
+                      ) : pType === "non-veg" ? (
+                        <Badge variant="outline" className="gap-1 border-rose-500/40 bg-rose-500/10 text-[10px] text-rose-600">
+                          <span className="size-1.5 rounded-full bg-rose-500" />
+                          NON-VEG
+                        </Badge>
+                      ) : p.product_type || p.food_type ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {p.product_type || p.food_type}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
-                    </div>
-                    {p.description && (
-                      <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-                        {p.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Price & Variants */}
-                  <div className="flex items-baseline justify-between border-t border-border/60 pt-2">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-base font-bold text-foreground">
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+                      {p.category || "—"}
+                    </TableCell>
+                    <TableCell className="text-right font-mono">
+                      <span className="font-medium text-foreground">
                         ₹{Number(p.sale_price || p.list_price || 0).toFixed(2)}
                       </span>
                       {hasDiscount && (
-                        <span className="text-xs text-muted-foreground line-through">
+                        <span className="ml-1.5 text-[11px] text-muted-foreground line-through">
                           ₹{Number(p.list_price).toFixed(2)}
                         </span>
                       )}
-                    </div>
-
-                    {variantsCount > 0 && (
-                      <Badge variant="secondary" className="gap-1 text-[10px] font-semibold">
-                        <SlidersHorizontal className="size-2.5" />
-                        {variantsCount} {variantsCount === 1 ? "variant" : "variants"}
-                      </Badge>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pagination Footer */}
-      {total > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-          <p className="text-xs text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{startItem}</span> to{" "}
-            <span className="font-medium text-foreground">{endItem}</span> of{" "}
-            <span className="font-medium text-foreground">{total}</span> products
-          </p>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(p - 1, 1))}
-              disabled={page <= 1 || loading}
-              className="gap-1 text-xs"
-            >
-              <ChevronLeft className="size-3.5" />
-              Previous
-            </Button>
-
-            <span className="px-2 text-xs font-semibold text-muted-foreground">
-              Page {page} of {totalPages}
-            </span>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-              disabled={page >= totalPages || loading}
-              className="gap-1 text-xs"
-            >
-              Next
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell text-right font-mono text-xs text-muted-foreground">
+                      {variantsCount}
+                    </TableCell>
+                    <TableCell
+                      className="text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => handleOpenView(p)}
+                          title="View product details"
+                        >
+                          <Eye className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => handleStartEdit(p)}
+                          title="Edit product"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => setDeleteId(p.id)}
+                          className="text-destructive hover:bg-destructive/10"
+                          title="Delete product"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       {/* View Product Details Dialog */}

@@ -25,6 +25,15 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { CommerceCategory } from "@/types";
 
 const PAGE_SIZE = 24;
@@ -241,103 +250,75 @@ export default function CategoriesPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {categories.map((cat) => (
-            <Card
-              key={cat.id}
-              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/40 hover:shadow-md"
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 truncate">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <FolderTree className="size-4" />
+        <StudioTableShell
+          pagination={
+            total > 0
+              ? {
+                  page,
+                  totalPages,
+                  totalItems: total,
+                  itemLabel: total === 1 ? "category" : "categories",
+                  onPrev: () => setPage((p) => Math.max(p - 1, 1)),
+                  onNext: () => setPage((p) => Math.min(p + 1, totalPages)),
+                  disabled: loading,
+                }
+              : undefined
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Slug</TableHead>
+                <TableHead className="hidden md:table-cell">Description</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">Created</TableHead>
+                <TableHead className="w-16 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {categories.map((cat) => (
+                <TableRow key={cat.id}>
+                  <TableCell className="font-medium text-foreground">
+                    <div className="flex items-center gap-2">
+                      <FolderTree className="size-3.5 shrink-0 text-primary" />
+                      <span>{cat.name}</span>
                     </div>
-                    <div className="truncate">
-                      <CardTitle className="truncate text-base font-semibold text-foreground" title={cat.name}>
-                        {cat.name}
-                      </CardTitle>
-                      {cat.slug && (
-                        <p className="truncate font-mono text-[11px] text-muted-foreground/80">
-                          /{cat.slug}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setDeleteId(cat.id)}
-                    className="size-7 text-muted-foreground opacity-60 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
-                    title="Delete category"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-3 pt-0 text-xs">
-                <p className="line-clamp-2 min-h-[32px] text-muted-foreground">
-                  {cat.description || "No description provided."}
-                </p>
-
-                <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Calendar className="size-3" />
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {cat.slug ? `/${cat.slug}` : "—"}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell max-w-[300px] truncate text-xs text-muted-foreground">
+                    {cat.description || "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium uppercase">
+                      Active
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
                     {new Date(cat.created_at).toLocaleDateString(undefined, {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
                     })}
-                  </span>
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium uppercase">
-                    Active
-                  </Badge>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Pagination Footer */}
-      {total > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-          <p className="text-xs text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{startItem}</span> to{" "}
-            <span className="font-medium text-foreground">{endItem}</span> of{" "}
-            <span className="font-medium text-foreground">{total}</span> categories
-          </p>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(p - 1, 1))}
-              disabled={page <= 1 || loading}
-              className="gap-1 text-xs"
-            >
-              <ChevronLeft className="size-3.5" />
-              Previous
-            </Button>
-
-            <span className="px-2 text-xs font-semibold text-muted-foreground">
-              Page {page} of {totalPages}
-            </span>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-              disabled={page >= totalPages || loading}
-              className="gap-1 text-xs"
-            >
-              Next
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setDeleteId(cat.id)}
+                      className="text-destructive hover:bg-destructive/10"
+                      title="Delete category"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       {/* Add Category Dialog */}

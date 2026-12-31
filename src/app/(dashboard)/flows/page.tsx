@@ -33,6 +33,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 /**
@@ -202,7 +211,7 @@ export default function FlowsPage() {
   }
 
   return (
-    <div className="p-0">
+    <div className="space-y-5 p-0">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -229,18 +238,111 @@ export default function FlowsPage() {
           t={t}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {flows.map((flow) => (
-            <FlowCard
-              key={flow.id}
-              flow={flow}
-              onAnalytics={() => router.push(`/flows/${flow.id}/analytics`)}
-              onEdit={() => router.push(`/flows/${flow.id}`)}
-              onDelete={() => handleDelete(flow)}
-              t={t}
-            />
-          ))}
-        </div>
+        <StudioTableShell
+          pagination={{
+            page: 1,
+            totalPages: 1,
+            totalItems: flows.length,
+            itemLabel: flows.length === 1 ? "flow" : "flows",
+            onPrev: () => {},
+            onNext: () => {},
+            disabled: true,
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Status</TableHead>
+                <TableHead>Flow Name</TableHead>
+                <TableHead className="hidden md:table-cell">Trigger</TableHead>
+                <TableHead className="text-right">Runs</TableHead>
+                <TableHead className="w-40 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {flows.map((flow) => {
+                const triggerSummary = describeTrigger(flow, t);
+                const StatusIcon =
+                  flow.status === "active"
+                    ? PlayCircle
+                    : flow.status === "archived"
+                      ? Archive
+                      : PauseCircle;
+                return (
+                  <TableRow
+                    key={flow.id}
+                    className="cursor-pointer"
+                    onClick={() => router.push(`/flows/${flow.id}`)}
+                  >
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "gap-1 text-[10px]",
+                          STATUS_COLORS[flow.status],
+                        )}
+                      >
+                        <StatusIcon className="h-3 w-3" />
+                        {STATUS_LABELS(t)[flow.status]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-[260px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Workflow className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span className="truncate font-medium text-foreground">
+                          {flow.name}
+                        </span>
+                      </div>
+                      {flow.description && (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {flow.description}
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[260px] truncate">
+                      {triggerSummary}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
+                      {flow.execution_count}
+                    </TableCell>
+                    <TableCell
+                      className="text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => router.push(`/flows/${flow.id}/analytics`)}
+                        >
+                          <BarChart3 className="h-3 w-3 text-primary" />
+                          Analytics
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => router.push(`/flows/${flow.id}`)}
+                          title={t("edit")}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => handleDelete(flow)}
+                          className="text-destructive hover:bg-destructive/10"
+                          title={t("delete")}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -353,88 +455,6 @@ function EmptyState({
         <Plus className="h-4 w-4" />
         {t("createFirst")}
       </GatedButton>
-    </div>
-  );
-}
-
-function FlowCard({
-  flow,
-  onAnalytics,
-  onEdit,
-  onDelete,
-  t,
-}: {
-  flow: FlowRow;
-  onAnalytics: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const triggerSummary = describeTrigger(flow, t);
-  const StatusIcon =
-    flow.status === "active"
-      ? PlayCircle
-      : flow.status === "archived"
-        ? Archive
-        : PauseCircle;
-  return (
-    <div className="flex flex-col rounded-lg border border-border bg-card p-4 transition-colors hover:border-border">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Workflow className="h-4 w-4 shrink-0 text-primary" />
-          <h3 className="truncate text-sm font-semibold text-foreground">
-            {flow.name}
-          </h3>
-        </div>
-        <Badge
-          variant="outline"
-          className={cn(
-            "shrink-0 gap-1 text-[10px]",
-            STATUS_COLORS[flow.status],
-          )}
-        >
-          <StatusIcon className="h-3 w-3" />
-          {STATUS_LABELS(t)[flow.status]}
-        </Badge>
-      </div>
-
-      <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-        {flow.description || triggerSummary}
-      </p>
-
-      <div className="mt-4 flex items-center gap-3 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <MessageSquare className="h-3 w-3" />
-          {t("runCount", { count: flow.execution_count })}
-        </span>
-      </div>
-
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onAnalytics}
-          className="gap-1.5 text-xs font-medium hover:border-primary/50"
-        >
-          <BarChart3 className="h-3.5 w-3.5 text-primary" />
-          Analytics
-        </Button>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={onEdit}>
-            <Pencil className="h-3.5 w-3.5" />
-            {t("edit")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDelete}
-            className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t("delete")}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }

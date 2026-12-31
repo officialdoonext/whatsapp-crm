@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
@@ -123,42 +123,62 @@ const bottomNavItems: NavItem[] = [
 interface SidebarProps {
   open?: boolean;
   onClose?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const SIDEBAR_COLLAPSED_KEY = "wacrm.sidebar_collapsed";
+const sidebarCollapseListeners = new Set<() => void>();
 
-export function Sidebar({ open = false, onClose }: SidebarProps) {
+function subscribeSidebarCollapse(cb: () => void) {
+  sidebarCollapseListeners.add(cb);
+  return () => {
+    sidebarCollapseListeners.delete(cb);
+  };
+}
+
+function getSidebarCollapseSnapshot(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function useSidebarCollapsed(): [boolean, () => void] {
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarCollapse,
+    getSidebarCollapseSnapshot,
+    () => false,
+  );
+  const toggle = useCallback(() => {
+    try {
+      const next = !getSidebarCollapseSnapshot();
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      sidebarCollapseListeners.forEach((listener) => listener());
+    } catch {
+      // Ignore localStorage errors
+    }
+  }, []);
+  return [collapsed, toggle];
+}
+
+export function Sidebar({
+  open = false,
+  onClose,
+  collapsed: controlledCollapsed,
+  onToggleCollapse,
+}: SidebarProps) {
   const t = useTranslations("Sidebar");
   const pathname = usePathname();
   const { profile, profileLoading, account, accountRole } = useAuth();
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
 
-  // Desktop collapsed state
-  const [collapsed, setCollapsed] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-      if (saved !== null) {
-        setCollapsed(saved === "true");
-      }
-    } catch {
-      // Ignore localStorage errors
-    }
-  }, []);
-
-  const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
-      } catch {
-        // Ignore
-      }
-      return next;
-    });
-  };
+  // Support both controlled collapse (from DashboardShell/Header) and standalone state
+  const [storedCollapsed, toggleStoredCollapsed] = useSidebarCollapsed();
+  const collapsed = controlledCollapsed ?? storedCollapsed;
+  const toggleCollapsed = onToggleCollapse ?? toggleStoredCollapsed;
 
   const showAccountStrip =
     !profileLoading &&
@@ -202,13 +222,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         href={item.href}
         prefetch={true}
         className={cn(
-          "flex items-center gap-2.5 rounded-xl text-[13.5px] font-medium transition-all duration-150 relative",
+          "flex items-center gap-2.5 rounded-md text-[13px] font-medium transition-colors duration-150 relative",
           collapsed
-            ? "size-9 justify-center p-0 mx-auto"
-            : "w-full px-3 py-2",
+            ? "size-8 justify-center p-0 mx-auto"
+            : "w-full px-2.5 py-1.5",
           isActive
-            ? "bg-primary/10 text-primary font-bold shadow-xs ring-1 ring-primary/20"
-            : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+            ? "bg-muted text-foreground font-semibold border border-border shadow-2xs"
+            : "text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent",
         )}
       >
         <Icon className={cn("size-4 shrink-0 transition-colors", isActive ? "text-primary" : "text-muted-foreground")} />
@@ -271,28 +291,39 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-200 lg:static lg:z-auto",
-          collapsed ? "lg:w-14" : "lg:w-56",
+          collapsed ? "lg:w-12" : "lg:w-56",
           open
             ? "w-64 translate-x-0"
             : "-translate-x-full lg:translate-x-0",
         )}
       >
-        {/* Top Section */}
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
+        {/* Top Section (Mobile close / Desktop collapse toggle) */}
+        <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-2.5">
           {!collapsed ? (
             <>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/75">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Navigation
               </span>
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                title="Collapse sidebar"
-                aria-label="Collapse sidebar"
-                className="flex size-7 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-foreground hover:bg-muted hover:text-foreground transition-all shadow-xs cursor-pointer group"
-              >
-                <PanelLeftClose className="size-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={toggleCollapsed}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="hidden lg:flex size-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                >
+                  <PanelLeftClose className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  title="Close menu"
+                  aria-label={t("closeMenu")}
+                  className="flex lg:hidden size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </>
           ) : (
             <Tooltip>
@@ -302,12 +333,12 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                   onClick={toggleCollapsed}
                   title="Expand sidebar"
                   aria-label="Expand sidebar"
-                  className="flex size-8 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-foreground hover:bg-primary/10 hover:border-primary/40 hover:text-primary transition-all shadow-xs cursor-pointer group mx-auto"
+                  className="flex size-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground transition-colors mx-auto"
                 >
-                  <PanelLeftOpen className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  <PanelLeftOpen className="size-3.5" />
                 </button>
               } />
-              <TooltipContent side="right" className="text-xs font-semibold">
+              <TooltipContent side="right" className="text-xs font-medium">
                 Expand sidebar
               </TooltipContent>
             </Tooltip>
@@ -347,9 +378,30 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           <ul className="space-y-0.5">{secondaryNavItems.map((item) => renderLink(item))}</ul>
         </nav>
 
-        {/* Bottom Section: Settings & Account */}
+        {/* Bottom Section: Settings, Collapse Toggle & Account */}
         <div className="shrink-0 border-t border-border p-2 space-y-1">
           <ul className="space-y-0.5">{bottomNavItems.map((item) => renderLink(item))}</ul>
+
+          {/* Desktop collapse/expand footer button */}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={cn(
+              "hidden lg:flex items-center gap-2.5 rounded-md text-[13px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors",
+              collapsed ? "size-8 justify-center p-0 mx-auto" : "w-full px-2.5 py-1.5",
+            )}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4 shrink-0" />
+            ) : (
+              <>
+                <PanelLeftClose className="size-4 shrink-0" />
+                <span className="truncate">Collapse sidebar</span>
+              </>
+            )}
+          </button>
 
           {/* Account name display (expanded only) */}
           {!collapsed && showAccountStrip && account?.name ? (

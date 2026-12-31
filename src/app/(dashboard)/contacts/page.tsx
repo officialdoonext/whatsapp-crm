@@ -51,6 +51,7 @@ import {
   X,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
+import { StudioTableShell } from '@/components/ui/studio-table-shell';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
@@ -529,7 +530,21 @@ export default function ContactsPage() {
       )}
 
       {/* Table */}
-      <div className="rounded-2xl border border-border/70 overflow-hidden bg-card shadow-xs">
+      <StudioTableShell
+        pagination={
+          totalCount > 0
+            ? {
+                page: page + 1,
+                totalPages,
+                totalItems: totalCount,
+                itemLabel: totalCount === 1 ? 'contact' : 'contacts',
+                onPrev: () => setPage((p) => p - 1),
+                onNext: () => setPage((p) => p + 1),
+                disabled: loading,
+              }
+            : undefined
+        }
+      >
         <Table>
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
@@ -699,43 +714,7 @@ export default function ContactsPage() {
             )}
           </TableBody>
         </Table>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-muted-foreground">
-            {t('showingPagination', {
-              start: page * PAGE_SIZE + 1,
-              end: Math.min((page + 1) * PAGE_SIZE, totalCount),
-              total: totalCount
-            })}
-          </p>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              disabled={!hasPrev}
-              onClick={() => setPage((p) => p - 1)}
-              className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <span className="text-xs text-muted-foreground px-2">
-              {t('pageCount', { page: page + 1, total: totalPages })}
-            </span>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              disabled={!hasNext}
-              onClick={() => setPage((p) => p + 1)}
-              className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      </StudioTableShell>
 
       {/* Contact Form Dialog */}
       <ContactForm

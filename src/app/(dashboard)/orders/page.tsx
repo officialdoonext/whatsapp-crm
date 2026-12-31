@@ -68,6 +68,15 @@ import {
   format,
 } from "date-fns";
 import { toast } from "sonner";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { StoreOrder, StoreOrderStage } from "@/types";
 
 type DatePresetKey =
@@ -583,171 +592,136 @@ export default function OrdersPage() {
           )}
         </Card>
       ) : (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {orders.map((order) => {
-              const stageMeta = getStageMeta(order.order_status);
-              const isUpdating = updatingId === order.id;
-              const cleanedPhone = order.customer_mobile.replace(/[^0-9]/g, "");
-
-              return (
-                <Card
-                  key={order.id}
-                  className="shadow-2xs hover:shadow-xs transition-all border flex flex-col justify-between"
-                >
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-sm text-foreground">
-                            {order.order_number}
-                          </span>
-                          <Badge variant="outline" className={`text-[10px] ${stageMeta.badgeClass}`}>
-                            {stageMeta.label}
-                          </Badge>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                          {new Date(order.created_at).toLocaleString([], {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                          })}
-                        </p>
-                      </div>
-
-                      <span className="font-bold text-base text-foreground">
-                        {formatCurrency(order.total_amount)}
-                      </span>
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="space-y-3 pt-0 text-xs flex-1">
-                    {/* Customer Info */}
-                    <div className="p-2.5 rounded-lg bg-muted/40 border space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-foreground truncate max-w-[150px]">
+        <StudioTableShell
+          pagination={{
+            page,
+            totalPages,
+            totalItems: total,
+            itemLabel: total === 1 ? "order" : "orders",
+            onPrev: () => fetchOrders(page - 1),
+            onNext: () => fetchOrders(page + 1),
+            disabled: loading,
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Order #</TableHead>
+                <TableHead>Stage</TableHead>
+                <TableHead>Customer</TableHead>
+                <TableHead className="hidden lg:table-cell">Items</TableHead>
+                <TableHead className="text-right">Total</TableHead>
+                <TableHead className="hidden sm:table-cell">Payment</TableHead>
+                <TableHead className="hidden md:table-cell">Placed At</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {orders.map((order) => {
+                const stageMeta = getStageMeta(order.order_status);
+                const isUpdating = updatingId === order.id;
+                const cleanedPhone = order.customer_mobile.replace(/[^0-9]/g, "");
+                return (
+                  <TableRow
+                    key={order.id}
+                    className="cursor-pointer"
+                    onClick={() => setActiveOrder(order)}
+                  >
+                    <TableCell className="font-mono font-medium text-foreground">
+                      #{order.order_number}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={`text-[10px] ${stageMeta.badgeClass}`}>
+                        {stageMeta.label}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-foreground truncate max-w-[140px]">
                           {order.customer_name}
                         </span>
                         <a
                           href={`https://wa.me/${cleanedPhone}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1 text-[11px] text-emerald-600 hover:underline shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline shrink-0"
                         >
                           <Phone className="h-3 w-3" />
-                          Chat
                         </a>
                       </div>
-                      <p className="text-muted-foreground text-[11px] truncate">
-                        {order.delivery_address?.streetAddress || order.delivery_address?.rawAddress}
+                      <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">
+                        {order.delivery_address?.streetAddress || order.delivery_address?.rawAddress || "—"}
                       </p>
-                    </div>
-
-                    {/* Items Summary */}
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                        Items ({order.items?.length || 0}):
-                      </span>
-                      <div className="space-y-0.5 max-h-20 overflow-y-auto">
-                        {order.items?.slice(0, 3).map((item, idx) => (
-                          <div key={idx} className="flex justify-between text-[11px]">
-                            <span className="truncate pr-2">
-                              {item.quantity}x {item.name} {item.variant_name ? `(${item.variant_name})` : ""}
-                            </span>
-                            <span className="text-muted-foreground shrink-0">
-                              {formatCurrency(item.total_price)}
-                            </span>
-                          </div>
-                        ))}
-                        {order.items && order.items.length > 3 && (
-                          <span className="text-[10px] text-muted-foreground italic">
-                            +{order.items.length - 3} more items...
-                          </span>
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell max-w-[220px]">
+                      <div className="truncate text-xs text-foreground">
+                        {order.items?.length || 0} {(order.items?.length || 0) === 1 ? "item" : "items"}
+                        {order.items?.length
+                          ? ` · ${order.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}`
+                          : ""}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-medium text-foreground">
+                      {formatCurrency(order.total_amount)}
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] uppercase text-muted-foreground">
+                          {order.payment_method}
+                        </span>
+                        <Badge
+                          variant={order.payment_status === "paid" ? "default" : "secondary"}
+                          className={`text-[10px] py-0 px-1.5 ${
+                            order.payment_status === "paid"
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                          }`}
+                        >
+                          {order.payment_status.toUpperCase()}
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+                      {new Date(order.created_at).toLocaleString([], {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })}
+                    </TableCell>
+                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setActiveOrder(order)}
+                        >
+                          <Eye className="h-3 w-3" />
+                          View
+                        </Button>
+                        {stageMeta.next && stageMeta.nextAction && (
+                          <Button
+                            size="xs"
+                            onClick={() => handleUpdateStatus(order.id, stageMeta.next!)}
+                            disabled={isUpdating}
+                          >
+                            {isUpdating ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <>
+                                {stageMeta.nextAction}
+                                <ArrowRight className="h-3 w-3" />
+                              </>
+                            )}
+                          </Button>
                         )}
                       </div>
-                    </div>
-
-                    {/* Payment Info */}
-                    <div className="flex items-center justify-between text-[11px] pt-1 border-t">
-                      <span className="text-muted-foreground uppercase font-mono">
-                        {order.payment_method}
-                      </span>
-                      <Badge
-                        variant={order.payment_status === "paid" ? "default" : "secondary"}
-                        className={`text-[10px] py-0 px-2 ${
-                          order.payment_status === "paid"
-                            ? "bg-emerald-600 text-white"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-                        }`}
-                      >
-                        {order.payment_status.toUpperCase()}
-                      </Badge>
-                    </div>
-                  </CardContent>
-
-                  {/* Actions Footer */}
-                  <div className="p-3 border-t bg-muted/20 flex items-center justify-between gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setActiveOrder(order)}
-                      className="text-xs h-8 gap-1.5"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      View
-                    </Button>
-
-                    {stageMeta.next && stageMeta.nextAction && (
-                      <Button
-                        size="sm"
-                        onClick={() => handleUpdateStatus(order.id, stageMeta.next!)}
-                        disabled={isUpdating}
-                        className="text-xs h-8 gap-1.5 bg-primary text-primary-foreground shadow-2xs ml-auto"
-                      >
-                        {isUpdating ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <>
-                            {stageMeta.nextAction}
-                            <ArrowRight className="h-3 w-3" />
-                          </>
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4 border-t">
-              <span className="text-xs text-muted-foreground">
-                Page {page} of {totalPages} ({total} total orders)
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fetchOrders(page - 1)}
-                  disabled={page <= 1 || loading}
-                  className="text-xs"
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fetchOrders(page + 1)}
-                  disabled={page >= totalPages || loading}
-                  className="text-xs"
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       {/* VIEW ORDER DETAILS MODAL */}

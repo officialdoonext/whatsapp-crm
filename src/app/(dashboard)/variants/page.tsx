@@ -26,6 +26,15 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { CommerceVariant } from "@/types";
 
 const PAGE_SIZE = 24;
@@ -251,123 +260,88 @@ export default function VariantsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {variants.map((variant) => (
-            <Card
-              key={variant.id}
-              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/40 hover:shadow-md"
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 truncate">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <SlidersHorizontal className="size-4" />
+        <StudioTableShell
+          pagination={
+            total > 0
+              ? {
+                  page,
+                  totalPages,
+                  totalItems: total,
+                  itemLabel: total === 1 ? "variant" : "variants",
+                  onPrev: () => setPage((p) => Math.max(p - 1, 1)),
+                  onNext: () => setPage((p) => Math.min(p + 1, totalPages)),
+                  disabled: loading,
+                }
+              : undefined
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Variant Label</TableHead>
+                <TableHead>Options</TableHead>
+                <TableHead className="hidden md:table-cell">Description</TableHead>
+                <TableHead className="hidden sm:table-cell">Created</TableHead>
+                <TableHead className="w-16 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {variants.map((variant) => (
+                <TableRow key={variant.id}>
+                  <TableCell className="font-medium text-foreground">
+                    <div className="flex items-center gap-2">
+                      <SlidersHorizontal className="size-3.5 shrink-0 text-primary" />
+                      <span>{variant.label}</span>
                     </div>
-                    <div className="truncate">
-                      <CardTitle className="truncate text-base font-semibold text-foreground" title={variant.label}>
-                        {variant.label}
-                      </CardTitle>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {variant.options && variant.options.length > 0
-                          ? `${variant.options.length} ${variant.options.length === 1 ? "value" : "values"}`
-                          : "No pre-set values"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setDeleteId(variant.id)}
-                    className="size-7 text-muted-foreground opacity-60 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
-                    title="Delete variant"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-3 pt-0 text-xs">
-                {/* Options Chips */}
-                {variant.options && variant.options.length > 0 ? (
-                  <div className="flex flex-wrap gap-1 min-h-[32px]">
-                    {variant.options.slice(0, 6).map((opt, i) => (
-                      <Badge
-                        key={i}
-                        variant="secondary"
-                        className="rounded-md border border-border/60 bg-muted/70 px-2 py-0.5 text-[11px] font-medium text-foreground"
-                      >
-                        {opt}
-                      </Badge>
-                    ))}
-                    {variant.options.length > 6 && (
-                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                        +{variant.options.length - 6} more
-                      </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {variant.options && variant.options.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {variant.options.slice(0, 6).map((opt, i) => (
+                          <Badge
+                            key={i}
+                            variant="secondary"
+                            className="rounded border border-border bg-muted px-1.5 py-0 text-[11px] font-normal text-foreground"
+                          >
+                            {opt}
+                          </Badge>
+                        ))}
+                        {variant.options.length > 6 && (
+                          <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                            +{variant.options.length - 6}
+                          </Badge>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
                     )}
-                  </div>
-                ) : (
-                  <p className="line-clamp-2 min-h-[32px] text-muted-foreground">
-                    {variant.description || "No specific values listed."}
-                  </p>
-                )}
-
-                <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Calendar className="size-3" />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell max-w-[260px] truncate text-xs text-muted-foreground">
+                    {variant.description || "—"}
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
                     {new Date(variant.created_at).toLocaleDateString(undefined, {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
                     })}
-                  </span>
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium uppercase">
-                    Active
-                  </Badge>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Pagination Footer */}
-      {total > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-          <p className="text-xs text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{startItem}</span> to{" "}
-            <span className="font-medium text-foreground">{endItem}</span> of{" "}
-            <span className="font-medium text-foreground">{total}</span> variants
-          </p>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(p - 1, 1))}
-              disabled={page <= 1 || loading}
-              className="gap-1 text-xs"
-            >
-              <ChevronLeft className="size-3.5" />
-              Previous
-            </Button>
-
-            <span className="px-2 text-xs font-semibold text-muted-foreground">
-              Page {page} of {totalPages}
-            </span>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-              disabled={page >= totalPages || loading}
-              className="gap-1 text-xs"
-            >
-              Next
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setDeleteId(variant.id)}
+                      className="text-destructive hover:bg-destructive/10"
+                      title="Delete variant"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       {/* Add Variant Dialog */}

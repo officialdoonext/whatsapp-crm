@@ -28,6 +28,15 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { CommerceProductType } from "@/types";
 
 const PAGE_SIZE = 24;
@@ -254,90 +263,71 @@ export default function ProductTypesPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {productTypes.map((pt) => (
-            <Card
-              key={pt.id}
-              className="group relative overflow-hidden transition-all duration-200 hover:border-primary/50 hover:shadow-md"
-            >
-              <CardHeader className="p-4 pb-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex size-2.5 rounded-full bg-primary ring-2 ring-primary/20" />
-                    <CardTitle className="text-sm font-bold text-foreground truncate" title={pt.name}>
-                      {pt.name}
-                    </CardTitle>
-                  </div>
-
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(pt)}
-                      className="size-7 rounded-md bg-muted/80 text-muted-foreground hover:bg-primary hover:text-white flex items-center justify-center transition-colors"
-                      title="Edit type"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteId(pt.id)}
-                      className="size-7 rounded-md bg-muted/80 text-muted-foreground hover:bg-destructive hover:text-white flex items-center justify-center transition-colors"
-                      title="Delete type"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <CardDescription className="line-clamp-2 text-xs mt-1 min-h-[2.5rem]">
-                  {pt.description || "No description provided."}
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="p-4 pt-2 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground">
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  slug: {pt.slug || pt.name.toLowerCase().replace(/\s+/g, "-")}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Calendar className="size-3" />
-                  {new Date(pt.created_at).toLocaleDateString()}
-                </span>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-border pt-4">
-          <p className="text-xs text-muted-foreground">
-            Page <span className="font-semibold text-foreground">{page}</span> of{" "}
-            <span className="font-semibold text-foreground">{totalPages}</span>
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(p - 1, 1))}
-              disabled={page <= 1 || loading}
-              className="gap-1 text-xs"
-            >
-              <ChevronLeft className="size-3.5" />
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-              disabled={page >= totalPages || loading}
-              className="gap-1 text-xs"
-            >
-              Next
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+        <StudioTableShell
+          pagination={{
+            page,
+            totalPages,
+            totalItems: total,
+            itemLabel: total === 1 ? "type" : "types",
+            onPrev: () => setPage((p) => Math.max(p - 1, 1)),
+            onNext: () => setPage((p) => Math.min(p + 1, totalPages)),
+            disabled: loading,
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Slug</TableHead>
+                <TableHead className="hidden md:table-cell">Description</TableHead>
+                <TableHead className="hidden sm:table-cell">Created</TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {productTypes.map((pt) => (
+                <TableRow key={pt.id}>
+                  <TableCell className="font-medium text-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className="size-2 rounded-full bg-primary" />
+                      <span>{pt.name}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {pt.slug || pt.name.toLowerCase().replace(/\s+/g, "-")}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell max-w-[300px] truncate text-xs text-muted-foreground">
+                    {pt.description || "—"}
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
+                    {new Date(pt.created_at).toLocaleDateString()}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => handleOpenEdit(pt)}
+                        title="Edit type"
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => setDeleteId(pt.id)}
+                        className="text-destructive hover:bg-destructive/10"
+                        title="Delete type"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       {/* Add / Edit Product Type Dialog */}

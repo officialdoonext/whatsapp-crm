@@ -43,6 +43,15 @@ import {
 import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templates"
 import { triggerMeta, formatRelative, isKnownTrigger } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
+import { StudioTableShell } from "@/components/ui/studio-table-shell"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 
 const TEMPLATE_ORDER: TemplateSlug[] = [
   "welcome_message",
@@ -206,9 +215,9 @@ export default function AutomationsPage() {
       )}
 
       {automations.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <Zap className="h-6 w-6 text-primary" />
+        <div className="flex h-48 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+            <Zap className="h-5 w-5 text-primary" />
           </div>
           <p className="mt-3 text-sm font-medium text-foreground">{t("emptyTitle")}</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -216,20 +225,44 @@ export default function AutomationsPage() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {automations.map((a) => (
-            <AutomationCard
-              key={a.id}
-              automation={a}
-              onToggle={(next) => toggleActive(a, next)}
-              onEdit={() => router.push(`/automations/${a.id}/edit`)}
-              onDuplicate={() => duplicate(a)}
-              onLogs={() => router.push(`/automations/${a.id}/logs`)}
-              onDelete={() => setPendingDelete(a)}
-              t={t}
-            />
-          ))}
-        </ul>
+        <StudioTableShell
+          pagination={{
+            page: 1,
+            totalPages: 1,
+            totalItems: automations.length,
+            itemLabel: automations.length === 1 ? "automation" : "automations",
+            onPrev: () => {},
+            onNext: () => {},
+            disabled: true,
+          }}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-16">Active</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Trigger</TableHead>
+                <TableHead className="text-right">Runs</TableHead>
+                <TableHead className="hidden md:table-cell">Last Run</TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {automations.map((a) => (
+                <AutomationRow
+                  key={a.id}
+                  automation={a}
+                  onToggle={(next) => toggleActive(a, next)}
+                  onEdit={() => router.push(`/automations/${a.id}/edit`)}
+                  onDuplicate={() => duplicate(a)}
+                  onLogs={() => router.push(`/automations/${a.id}/logs`)}
+                  onDelete={() => setPendingDelete(a)}
+                  t={t}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </StudioTableShell>
       )}
 
       <Dialog open={!!pendingDelete} onOpenChange={(v) => !v && setPendingDelete(null)}>
@@ -263,7 +296,7 @@ export default function AutomationsPage() {
   )
 }
 
-function AutomationCard({
+function AutomationRow({
   automation,
   onToggle,
   onEdit,
@@ -287,67 +320,58 @@ function AutomationCard({
     ? tTriggers(`${automation.trigger_type}.label`)
     : automation.trigger_type
   return (
-    <li className="rounded-xl border border-border bg-card transition-colors hover:border-border">
-      <div className="flex items-center gap-4 p-4">
-        <div
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10"
-          aria-hidden
-        >
-          <Zap className="h-5 w-5 text-primary" />
-        </div>
-
-        <button
-          data-allow-tall="true"
-          type="button"
-          onClick={onEdit}
-          className="min-w-0 flex-1 text-left h-auto py-1"
-        >
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {automation.name}
-            </span>
-            {automation.is_active && (
-              <span className="relative flex h-2 w-2" aria-label={t("activeIndicator")}>
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-              </span>
-            )}
-          </div>
-          {automation.description && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{automation.description}</p>
+    <TableRow className="cursor-pointer" onClick={onEdit}>
+      <TableCell onClick={(e) => e.stopPropagation()}>
+        <Switch
+          checked={automation.is_active}
+          onCheckedChange={(v) => onToggle(!!v)}
+          aria-label={automation.is_active ? t("deactivate") : t("activate")}
+        />
+      </TableCell>
+      <TableCell className="max-w-[280px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <Zap className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="truncate font-medium text-foreground">{automation.name}</span>
+          {automation.is_active && (
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-label={t("activeIndicator")} />
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                meta.pillClass,
-              )}
-            >
-              {triggerLabel}
-            </span>
-            <span className="tabular-nums">
-              {automation.execution_count === 1
-                ? t("runs", { count: automation.execution_count })
-                : t("runsPlural", { count: automation.execution_count })}
-            </span>
-            <span aria-hidden>·</span>
-            <span>{t("lastRun", { time: formatRelative(automation.last_executed_at, tRelative) })}</span>
-          </div>
-        </button>
-
-        <div className="flex items-center gap-3">
-          <Switch
-            checked={automation.is_active}
-            onCheckedChange={(v) => onToggle(!!v)}
-            aria-label={automation.is_active ? t("deactivate") : t("activate")}
-          />
-
+        </div>
+        {automation.description && (
+          <p className="truncate text-[11px] text-muted-foreground">{automation.description}</p>
+        )}
+      </TableCell>
+      <TableCell>
+        <span
+          className={cn(
+            "inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium",
+            meta.pillClass,
+          )}
+        >
+          {triggerLabel}
+        </span>
+      </TableCell>
+      <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
+        {automation.execution_count}
+      </TableCell>
+      <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+        {formatRelative(automation.last_executed_at, tRelative)}
+      </TableCell>
+      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onLogs}
+            title={t("viewLogs")}
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={t("openMenu")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
             >
-              <MoreVertical className="h-4 w-4" />
+              <MoreVertical className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={onEdit}>
@@ -370,7 +394,7 @@ function AutomationCard({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
-    </li>
+      </TableCell>
+    </TableRow>
   )
 }

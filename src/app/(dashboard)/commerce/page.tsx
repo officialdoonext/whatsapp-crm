@@ -34,6 +34,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { StudioTableShell } from "@/components/ui/studio-table-shell";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { CommerceOrder, CommerceProduct, OrderStatus } from "@/types";
 
 export default function CommercePage() {
@@ -109,8 +118,8 @@ export default function CommercePage() {
           : `Payment link created: ${data.payment_url}`
       );
       fetchOrders();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to generate payment link");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate payment link");
     } finally {
       setGeneratingLinkOrderId(null);
     }
@@ -127,8 +136,8 @@ export default function CommercePage() {
       if (!res.ok) throw new Error(data.error || "Failed to update status");
       toast.success(`Order status updated to ${status}`);
       fetchOrders();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update status");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update status");
     }
   };
 
@@ -337,69 +346,78 @@ export default function CommercePage() {
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/70 text-muted-foreground border-b border-border">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Order</th>
-                    <th className="px-4 py-3 font-semibold">Customer</th>
-                    <th className="px-4 py-3 font-semibold">Items</th>
-                    <th className="px-4 py-3 font-semibold">Total Amount</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
+            <StudioTableShell
+              pagination={{
+                page: 1,
+                totalPages: 1,
+                totalItems: filteredOrders.length,
+                itemLabel: filteredOrders.length === 1 ? "order" : "orders",
+                onPrev: () => {},
+                onNext: () => {},
+                disabled: true,
+              }}
+            >
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Order</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead>Items</TableHead>
+                    <TableHead className="text-right">Total Amount</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filteredOrders.map((ord) => {
                     const isGenerating = generatingLinkOrderId === ord.id;
                     return (
-                      <tr key={ord.id} className="hover:bg-muted/40 transition-colors">
-                        <td className="px-4 py-3 font-mono font-bold text-foreground">
+                      <TableRow key={ord.id}>
+                        <TableCell className="font-mono font-medium text-foreground">
                           #{ord.order_reference}
-                          <div className="text-[10px] font-normal text-muted-foreground">
+                          <div className="text-[11px] font-normal text-muted-foreground">
                             {new Date(ord.created_at).toLocaleString()}
                           </div>
-                        </td>
-                        <td className="px-4 py-3">
+                        </TableCell>
+                        <TableCell>
                           {ord.contact ? (
                             <Link
                               href={ord.conversation_id ? `/inbox?c=${ord.conversation_id}` : "/contacts"}
                               className="font-medium text-primary hover:underline flex items-center gap-1"
                             >
                               <span>{ord.contact.name || ord.contact.phone}</span>
-                              <ExternalLink className="h-2.5 w-2.5" />
+                              <ExternalLink className="h-3 w-3" />
                             </Link>
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}
                           {ord.customer_note && (
-                            <p className="text-[10px] text-muted-foreground italic truncate max-w-[180px]">
+                            <p className="text-[11px] text-muted-foreground italic truncate max-w-[180px]">
                               &ldquo;{ord.customer_note}&rdquo;
                             </p>
                           )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-semibold text-foreground">
+                        </TableCell>
+                        <TableCell>
+                          <span className="font-medium text-foreground">
                             {ord.items?.length || 0} items
                           </span>
-                          <div className="text-[10px] text-muted-foreground truncate max-w-[200px]">
+                          <div className="text-[11px] text-muted-foreground truncate max-w-[200px]">
                             {ord.items?.map((i) => `${i.quantity}x ${i.name || i.retailer_id}`).join(", ")}
                           </div>
-                        </td>
-                        <td className="px-4 py-3 font-bold text-foreground">
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-medium text-foreground">
                           {ord.currency} {Number(ord.total_amount).toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3">
+                        </TableCell>
+                        <TableCell>
                           {getStatusBadge(ord.status)}
-                        </td>
-                        <td className="px-4 py-3 text-right">
+                        </TableCell>
+                        <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             {ord.status === "pending" && (
                               <Button
-                                size="sm"
+                                size="xs"
                                 onClick={() => handleSendPaymentLink(ord.id)}
                                 disabled={isGenerating}
-                                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
                               >
                                 {isGenerating ? (
                                   <Loader2 className="mr-1 h-3 w-3 animate-spin" />
@@ -411,7 +429,7 @@ export default function CommercePage() {
                             )}
 
                             <DropdownMenu>
-                              <DropdownMenuTrigger className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
+                              <DropdownMenuTrigger className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground">
                                 <MoreVertical className="h-3.5 w-3.5" />
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="text-xs">
@@ -436,13 +454,13 @@ export default function CommercePage() {
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </StudioTableShell>
           )}
         </TabsContent>
 
@@ -453,7 +471,7 @@ export default function CommercePage() {
               Synced with Meta Commerce Catalog. Share any product directly with customers from the inbox composer.
             </p>
             <Link href="/settings?tab=commerce">
-              <Button size="sm" className="text-xs bg-primary">
+              <Button size="sm" className="text-xs">
                 Manage Catalog in Settings
               </Button>
             </Link>
@@ -464,56 +482,82 @@ export default function CommercePage() {
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : products.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground bg-card">
               <Package className="mx-auto h-8 w-8 text-muted-foreground/60 mb-2" />
               <p className="font-semibold text-foreground">No products found in local catalog</p>
               <p className="mt-1 text-xs">Configure your Catalog ID in Settings to sync your Meta products.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {products.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-2xl border border-border bg-card p-4 shadow-sm hover:shadow-md transition-all space-y-3"
-                >
-                  <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-muted">
-                    {p.image_url ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={p.image_url} alt={p.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                        <Package className="h-8 w-8" />
-                      </div>
-                    )}
-                    <span className="absolute right-2 top-2 rounded-full bg-background/80 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-foreground">
-                      {p.currency} {Number(p.price).toFixed(2)}
-                    </span>
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-sm text-foreground truncate">{p.name}</h4>
-                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5">SKU: {p.retailer_id}</p>
-                    {p.description && (
-                      <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
-                        {p.description}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between border-t border-border pt-2 text-[11px]">
-                    <span className="text-muted-foreground">{p.category || "General"}</span>
-                    <Badge
-                      variant="outline"
-                      className={
-                        p.availability === "in stock"
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]"
-                          : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px]"
-                      }
-                    >
-                      {p.availability}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <StudioTableShell
+              pagination={{
+                page: 1,
+                totalPages: 1,
+                totalItems: products.length,
+                itemLabel: products.length === 1 ? "product" : "products",
+                onPrev: () => {},
+                onNext: () => {},
+                disabled: true,
+              }}
+            >
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product</TableHead>
+                    <TableHead>SKU</TableHead>
+                    <TableHead className="hidden md:table-cell">Category</TableHead>
+                    <TableHead className="text-right">Price</TableHead>
+                    <TableHead>Availability</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {products.map((p) => (
+                    <TableRow key={p.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-2.5 max-w-[260px]">
+                          <div className="h-8 w-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
+                            {p.image_url ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img src={p.image_url} alt={p.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                                <Package className="h-4 w-4" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-foreground">{p.name}</div>
+                            {p.description && (
+                              <div className="truncate text-[11px] text-muted-foreground">{p.description}</div>
+                            )}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {p.retailer_id}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+                        {p.category || "General"}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-medium text-foreground">
+                        {p.currency} {Number(p.price).toFixed(2)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className={
+                            p.availability === "in stock"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]"
+                              : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px]"
+                          }
+                        >
+                          {p.availability}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </StudioTableShell>
           )}
         </TabsContent>
       </Tabs>

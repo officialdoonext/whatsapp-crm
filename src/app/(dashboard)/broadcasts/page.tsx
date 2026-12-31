@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Radio, Plus, Loader2 } from 'lucide-react';
+import { StudioTableShell } from '@/components/ui/studio-table-shell';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
@@ -217,7 +218,17 @@ export default function BroadcastsPage() {
           </GatedButton>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <StudioTableShell
+          pagination={{
+            page: 1,
+            totalPages: 1,
+            totalItems: broadcasts.length,
+            itemLabel: broadcasts.length === 1 ? 'broadcast' : 'broadcasts',
+            onPrev: () => {},
+            onNext: () => {},
+            disabled: true,
+          }}
+        >
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -285,7 +296,7 @@ export default function BroadcastsPage() {
               })}
             </TableBody>
           </Table>
-        </div>
+        </StudioTableShell>
       )}
     </div>
   );
