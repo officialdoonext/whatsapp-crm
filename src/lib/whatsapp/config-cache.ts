@@ -5,9 +5,12 @@
 import type { AppDbClient as SupabaseClient } from '@/lib/firebase/server-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
 
-export interface DecryptedWhatsAppConfig {
+export interface WhatsAppCredentials {
   phoneNumberId: string;
   accessToken: string;
+}
+
+export interface DecryptedWhatsAppConfig extends WhatsAppCredentials {
   businessAccountId?: string | null;
   verifyToken?: string | null;
   mirrorInboundMedia: boolean;
@@ -19,7 +22,7 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CONFIG_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CONFIG_CACHE_TTL_MS = 30 * 1000; // 30 seconds
 const configCache = new Map<string, CacheEntry>();
 
 /**
@@ -39,17 +42,35 @@ export async function getCachedWhatsAppConfig(
     }
   }
 
+  interface RawWhatsAppConfigRow {
+    phone_number_id: string;
+    access_token: string;
+    waba_id?: string | null;
+    business_account_id?: string | null;
+    verify_token?: string | null;
+    mirror_inbound_media?: boolean;
+  }
+  interface RawQueryError {
+    message?: string;
+  }
+
   // Query account config using select('*') to be resilient to column name variations across migrations
   const builder = db
     .from('whatsapp_config')
     .select('*')
     .eq('account_id', accountId) as unknown as {
-      maybeSingle?: () => Promise<{ data: any; error: any }>;
-      single?: () => Promise<{ data: any; error: any }>;
+      maybeSingle?: () => Promise<{
+        data: RawWhatsAppConfigRow | null;
+        error: RawQueryError | null;
+      }>;
+      single?: () => Promise<{
+        data: RawWhatsAppConfigRow | null;
+        error: RawQueryError | null;
+      }>;
     };
 
-  let config: any = null;
-  let error: any = null;
+  let config: RawWhatsAppConfigRow | null = null;
+  let error: RawQueryError | null = null;
 
   if (typeof builder?.maybeSingle === 'function') {
     const res = await builder.maybeSingle();
@@ -146,4 +167,54 @@ export function invalidateWhatsAppConfig(accountId: string): void {
  */
 export function clearWhatsAppConfigCache(): void {
   configCache.clear();
+}
+
+export function isMetaAuthError(err: unknown): boolean {
+  const e = err as {
+    httpStatus?: number;
+    status?: number;
+    code?: number;
+    message?: string;
+  } | null;
+  if (!e) return false;
+  if (e.httpStatus === 401 || e.status === 401 || e.code === 190) return true;
+  const msg = String(
+    e.message ?? (err instanceof Error ? err.message : ''),
+  ).toLowerCase();
+  return (
+    msg.includes('authentication error') ||
+    msg.includes('access token') ||
+    msg.includes('oauthexception')
+  );
+}
+
+/**
+ * Execute a Meta request and automatically refresh cached WhatsApp
+ * credentials once if Meta rejects the token (e.g., another serverless
+ * instance cached an older token before Settings → WhatsApp saved a new one).
+ */
+export async function withWhatsAppAuthRetry<T>(
+  db: SupabaseClient,
+  accountId: string,
+  initial: WhatsAppCredentials,
+  fn: (creds: WhatsAppCredentials) => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn(initial);
+  } catch (err) {
+    if (!isMetaAuthError(err)) throw err;
+    invalidateWhatsAppConfig(accountId);
+    const fresh = await getCachedWhatsAppConfig(db, accountId, true);
+    if (
+      !fresh ||
+      (fresh.accessToken === initial.accessToken &&
+        fresh.phoneNumberId === initial.phoneNumberId)
+    ) {
+      throw err;
+    }
+    return await fn({
+      phoneNumberId: fresh.phoneNumberId,
+      accessToken: fresh.accessToken,
+    });
+  }
 }

@@ -15,7 +15,11 @@ import {
 } from '@/lib/whatsapp/phone-utils'
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity'
 import { assertConversationInAccount } from '@/lib/whatsapp/conversation-scope'
-import { getCachedWhatsAppConfig } from '@/lib/whatsapp/config-cache'
+import {
+  getCachedWhatsAppConfig,
+  withWhatsAppAuthRetry,
+  type WhatsAppCredentials,
+} from '@/lib/whatsapp/config-cache'
 import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
 
@@ -54,6 +58,39 @@ export async function loadAccountMetaCredentials(
     phoneNumberId: cached.phoneNumberId,
     accessToken: cached.accessToken,
   }
+}
+
+async function sendPhoneVariantsWithAuthRetry(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+  initial: WhatsAppCredentials,
+  sanitized: string,
+  isPhone: boolean,
+  attempt: (phone: string, creds: WhatsAppCredentials) => Promise<string>,
+): Promise<{ waMessageId: string; workingPhone: string }> {
+  const variants = isPhone ? phoneVariants(sanitized) : [sanitized]
+  let workingPhone = sanitized
+  const waMessageId = await withWhatsAppAuthRetry(
+    db,
+    accountId,
+    initial,
+    async (creds) => {
+      let lastError: unknown = null
+      for (const v of variants) {
+        try {
+          const msgId = await attempt(v, creds)
+          workingPhone = v
+          return msgId
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (!isRecipientNotAllowedError(msg)) throw err
+          lastError = err
+        }
+      }
+      throw lastError
+    },
+  )
+  return { waMessageId, workingPhone }
 }
 
 interface SendTextEngineArgs {
@@ -114,35 +151,22 @@ export async function engineSendText(
     )
   }
   const sanitized = sendTarget.target
-  const { phoneNumberId, accessToken } = credentials
-
-  const attempt = async (phone: string): Promise<string> => {
-    const r = await sendTextMessage({
-      phoneNumberId,
-      accessToken,
-      to: phone,
-      text: args.text,
-    })
-    return r.messageId
-  }
-
-  const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
-  let workingPhone = sanitized
-  let waMessageId = ''
-  let lastError: unknown = null
-  for (const v of variants) {
-    try {
-      waMessageId = await attempt(v)
-      workingPhone = v
-      lastError = null
-      break
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      if (!isRecipientNotAllowedError(msg)) throw err
-      lastError = err
-    }
-  }
-  if (lastError) throw lastError
+  const { waMessageId, workingPhone } = await sendPhoneVariantsWithAuthRetry(
+    db,
+    args.accountId,
+    credentials,
+    sanitized,
+    sendTarget.isPhone,
+    async (phone, creds) => {
+      const r = await sendTextMessage({
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
+        to: phone,
+        text: args.text,
+      })
+      return r.messageId
+    },
+  )
 
   if (sendTarget.isPhone && workingPhone !== sanitized) {
     await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
@@ -224,38 +248,25 @@ export async function engineSendMedia(
     )
   }
   const sanitized = sendTarget.target
-  const { phoneNumberId, accessToken } = credentials
-
-  const attempt = async (phone: string): Promise<string> => {
-    const r = await sendMediaMessage({
-      phoneNumberId,
-      accessToken,
-      to: phone,
-      kind: args.kind,
-      link: args.link,
-      caption: args.caption,
-      filename: args.filename,
-    })
-    return r.messageId
-  }
-
-  const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
-  let workingPhone = sanitized
-  let waMessageId = ''
-  let lastError: unknown = null
-  for (const v of variants) {
-    try {
-      waMessageId = await attempt(v)
-      workingPhone = v
-      lastError = null
-      break
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      if (!isRecipientNotAllowedError(msg)) throw err
-      lastError = err
-    }
-  }
-  if (lastError) throw lastError
+  const { waMessageId, workingPhone } = await sendPhoneVariantsWithAuthRetry(
+    db,
+    args.accountId,
+    credentials,
+    sanitized,
+    sendTarget.isPhone,
+    async (phone, creds) => {
+      const r = await sendMediaMessage({
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
+        to: phone,
+        kind: args.kind,
+        link: args.link,
+        caption: args.caption,
+        filename: args.filename,
+      })
+      return r.messageId
+    },
+  )
 
   if (sendTarget.isPhone && workingPhone !== sanitized) {
     await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
@@ -376,54 +387,38 @@ async function sendInteractiveViaMeta(
     )
   }
   const sanitized = sendTarget.target
-  const { phoneNumberId, accessToken } = credentials
-
-  const attempt = async (phone: string): Promise<string> => {
-    if (input.kind === 'buttons') {
-      const r = await sendInteractiveButtons({
-        phoneNumberId,
-        accessToken,
+  const { waMessageId, workingPhone } = await sendPhoneVariantsWithAuthRetry(
+    db,
+    input.accountId,
+    credentials,
+    sanitized,
+    sendTarget.isPhone,
+    async (phone, creds) => {
+      if (input.kind === 'buttons') {
+        const r = await sendInteractiveButtons({
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
+          to: phone,
+          bodyText: input.bodyText,
+          buttons: input.buttons,
+          headerText: input.headerText,
+          footerText: input.footerText,
+        })
+        return r.messageId
+      }
+      const r = await sendInteractiveList({
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
         to: phone,
         bodyText: input.bodyText,
-        buttons: input.buttons,
+        buttonLabel: input.buttonLabel,
+        sections: input.sections,
         headerText: input.headerText,
         footerText: input.footerText,
       })
       return r.messageId
-    }
-    const r = await sendInteractiveList({
-      phoneNumberId,
-      accessToken,
-      to: phone,
-      bodyText: input.bodyText,
-      buttonLabel: input.buttonLabel,
-      sections: input.sections,
-      headerText: input.headerText,
-      footerText: input.footerText,
-    })
-    return r.messageId
-  }
-
-  // Same phone-variant retry as automations/meta-send.ts. Numbers
-  // registered with/without a trunk 0 + Meta's sandbox quirks all
-  // need this to reliably land a message.
-  const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
-  let workingPhone = sanitized
-  let waMessageId = ''
-  let lastError: unknown = null
-  for (const v of variants) {
-    try {
-      waMessageId = await attempt(v)
-      workingPhone = v
-      lastError = null
-      break
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      if (!isRecipientNotAllowedError(msg)) throw err
-      lastError = err
-    }
-  }
-  if (lastError) throw lastError
+    },
+  )
 
   if (sendTarget.isPhone && workingPhone !== sanitized) {
     await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)

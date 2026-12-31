@@ -20,6 +20,7 @@ import {
   phoneNumberBelongsToWaba,
 } from '@/lib/whatsapp/waba-pairing'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { invalidateWhatsAppConfig } from '@/lib/whatsapp/config-cache'
 import { resolveVerifyTokenForSave } from '@/lib/whatsapp/verify-token'
 import { getT } from '@/lib/i18n/translate'
 
@@ -576,6 +577,8 @@ export async function POST(request: Request) {
       }
     }
 
+    invalidateWhatsAppConfig(accountId)
+
     if (registrationError) {
       // Save succeeded but the number isn't actually live. Return
       // 200 with a structured error so the UI can show the specific
@@ -648,6 +651,8 @@ export async function DELETE() {
         { status: 500 }
       )
     }
+
+    invalidateWhatsAppConfig(accountId)
 
     return NextResponse.json({ success: true })
   } catch (error) {

@@ -41,7 +41,11 @@ import {
   type InteractiveMessagePayload,
 } from '@/lib/whatsapp/interactive';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
-import { getCachedWhatsAppConfig } from '@/lib/whatsapp/config-cache';
+import {
+  getCachedWhatsAppConfig,
+  withWhatsAppAuthRetry,
+  type WhatsAppCredentials,
+} from '@/lib/whatsapp/config-cache';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import {
   phoneVariants,
@@ -331,11 +335,14 @@ export async function sendMessageToConversation(
     sendLanguage = resolved.language;
   }
 
-  const attempt = async (phone: string): Promise<string> => {
+  const attempt = async (
+    phone: string,
+    creds: WhatsAppCredentials
+  ): Promise<string> => {
     if (messageType === 'template') {
       const result = await sendTemplateMessage({
-        phoneNumberId: config.phone_number_id,
-        accessToken,
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
         to: phone,
         templateName: templateName!,
         language: sendLanguage,
@@ -348,8 +355,8 @@ export async function sendMessageToConversation(
     }
     if (isMediaKind) {
       const result = await sendMediaMessage({
-        phoneNumberId: config.phone_number_id,
-        accessToken,
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
         to: phone,
         kind: messageType as MediaKind,
         link: mediaUrl!,
@@ -363,8 +370,8 @@ export async function sendMessageToConversation(
       const p = interactivePayload!;
       if (p.kind === 'product') {
         const result = await sendSingleProductMessage({
-          phoneNumberId: config.phone_number_id,
-          accessToken,
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
           to: phone,
           catalogId: p.catalog_id,
           productRetailerId: p.product_retailer_id,
@@ -376,8 +383,8 @@ export async function sendMessageToConversation(
       }
       if (p.kind === 'product_list') {
         const result = await sendMultiProductMessage({
-          phoneNumberId: config.phone_number_id,
-          accessToken,
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
           to: phone,
           catalogId: p.catalog_id,
           headerText: p.header,
@@ -390,8 +397,8 @@ export async function sendMessageToConversation(
       }
       if (p.kind === 'catalog_message') {
         const result = await sendCatalogMessage({
-          phoneNumberId: config.phone_number_id,
-          accessToken,
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
           to: phone,
           bodyText: p.body,
           footerText: p.footer,
@@ -402,8 +409,8 @@ export async function sendMessageToConversation(
       }
       if (p.kind === 'order_details') {
         const result = await sendOrderPaymentDetailsMessage({
-          phoneNumberId: config.phone_number_id,
-          accessToken,
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
           to: phone,
           referenceId: p.reference_id,
           totalAmount: p.total_amount,
@@ -419,8 +426,8 @@ export async function sendMessageToConversation(
       }
       if (p.kind === 'buttons') {
         const result = await sendInteractiveButtons({
-          phoneNumberId: config.phone_number_id,
-          accessToken,
+          phoneNumberId: creds.phoneNumberId,
+          accessToken: creds.accessToken,
           to: phone,
           bodyText: p.body,
           headerText: p.header || undefined,
@@ -431,8 +438,8 @@ export async function sendMessageToConversation(
         return result.messageId;
       }
       const result = await sendInteractiveList({
-        phoneNumberId: config.phone_number_id,
-        accessToken,
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
         to: phone,
         bodyText: p.body,
         buttonLabel: p.button_label,
@@ -444,8 +451,8 @@ export async function sendMessageToConversation(
       return result.messageId;
     }
     const result = await sendTextMessage({
-      phoneNumberId: config.phone_number_id,
-      accessToken,
+      phoneNumberId: creds.phoneNumberId,
+      accessToken: creds.accessToken,
       to: phone,
       text: contentText!,
       contextMessageId,
@@ -462,27 +469,38 @@ export async function sendMessageToConversation(
     // Variants only make sense for a phone number — a BSUID is opaque
     // and has exactly one correct form, so it gets a single attempt.
     const variants = hasValidPhone ? phoneVariants(sanitizedPhone) : [sendTarget];
-    let lastError: unknown = null;
+    const initialCreds: WhatsAppCredentials = {
+      phoneNumberId: config.phone_number_id,
+      accessToken,
+    };
 
-    for (const variant of variants) {
-      try {
-        waMessageId = await attempt(variant);
-        workingPhone = variant;
-        lastError = null;
-        break;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (!isRecipientNotAllowedError(message)) {
-          throw err;
+    const sendWithCreds = async (creds: WhatsAppCredentials) => {
+      let lastError: unknown = null;
+      for (const variant of variants) {
+        try {
+          const msgId = await attempt(variant, creds);
+          workingPhone = variant;
+          return msgId;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (!isRecipientNotAllowedError(message)) {
+            throw err;
+          }
+          lastError = err;
+          console.warn(
+            `[send-message] variant "${variant}" rejected by Meta, trying next…`
+          );
         }
-        lastError = err;
-        console.warn(
-          `[send-message] variant "${variant}" rejected by Meta, trying next…`
-        );
       }
-    }
+      throw lastError;
+    };
 
-    if (lastError) throw lastError;
+    waMessageId = await withWhatsAppAuthRetry(
+      db,
+      accountId,
+      initialCreds,
+      sendWithCreds
+    );
   } catch (err) {
     const message =
       err instanceof Error ? err.message : 'Unknown Meta API error';

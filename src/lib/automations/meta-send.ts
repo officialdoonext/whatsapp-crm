@@ -15,7 +15,11 @@ import {
   resolveTemplateRow,
   templateContentText,
 } from '@/lib/whatsapp/template-body'
-import { getCachedWhatsAppConfig } from '@/lib/whatsapp/config-cache'
+import {
+  getCachedWhatsAppConfig,
+  withWhatsAppAuthRetry,
+  type WhatsAppCredentials,
+} from '@/lib/whatsapp/config-cache'
 import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
 
@@ -207,11 +211,14 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   const accessToken = configData.accessToken
   const templateRow = templateRes.row
 
-  const attempt = async (phone: string): Promise<string> => {
+  const attempt = async (
+    phone: string,
+    creds: WhatsAppCredentials,
+  ): Promise<string> => {
     if (input.kind === 'template') {
       const r = await sendTemplateMessage({
-        phoneNumberId: configData.phoneNumberId,
-        accessToken,
+        phoneNumberId: creds.phoneNumberId,
+        accessToken: creds.accessToken,
         to: phone,
         templateName: input.templateName,
         language: input.language,
@@ -220,8 +227,8 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       return r.messageId
     }
     const r = await sendTextMessage({
-      phoneNumberId: configData.phoneNumberId,
-      accessToken,
+      phoneNumberId: creds.phoneNumberId,
+      accessToken: creds.accessToken,
       to: phone,
       text: input.text,
     })
@@ -264,23 +271,32 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // reliably land a message.
   const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
   let workingPhone = sanitized
-  let waMessageId = ''
-  let lastError: unknown = null
-  for (const v of variants) {
-    try {
-      waMessageId = await attempt(v)
-      workingPhone = v
-      lastError = null
-      console.log(`[automations] Delivered ${input.kind} via Meta: ${waMessageId} (to: ${v})`)
-      break
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error(`[automations] Meta send attempt failed for variant ${v}:`, msg)
-      if (!isRecipientNotAllowedError(msg)) throw err
-      lastError = err
-    }
+  const initialCreds: WhatsAppCredentials = {
+    phoneNumberId: configData.phoneNumberId,
+    accessToken,
   }
-  if (lastError) throw lastError
+  const waMessageId = await withWhatsAppAuthRetry(
+    db,
+    input.accountId,
+    initialCreds,
+    async (creds) => {
+      let lastError: unknown = null
+      for (const v of variants) {
+        try {
+          const msgId = await attempt(v, creds)
+          workingPhone = v
+          console.log(`[automations] Delivered ${input.kind} via Meta: ${msgId} (to: ${v})`)
+          return msgId
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          console.error(`[automations] Meta send attempt failed for variant ${v}:`, msg)
+          if (!isRecipientNotAllowedError(msg)) throw err
+          lastError = err
+        }
+      }
+      throw lastError
+    },
+  )
 
   if (sendTarget.isPhone && workingPhone !== sanitized) {
     await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
